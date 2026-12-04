@@ -9,7 +9,7 @@ execução está no fim do arquivo.
 | T-01 | Extrair configuração para módulo + variáveis de ambiente | AP-01, AP-11 |
 | T-02 | Parametrizar queries | AP-02 |
 | T-03 | Quebrar God Class/File em Model, Controller e View | AP-03 |
-| T-04 | Proteger ou remover endpoints administrativos perigosos | AP-04 |
+| T-04 | Proteger endpoints críticos (admin, exclusões, troca de privilégio) e remover execução arbitrária | AP-04, AP-12 |
 | T-05 | Hash de senha seguro com migração | AP-05 |
 | T-06 | Serialização segura e logs sem dados sensíveis | AP-06, AP-12 |
 | T-07 | Mover regra de negócio do controller/rota para o model | AP-07, AP-17 |
@@ -146,10 +146,130 @@ module.exports = (db) => ({
 `models/pedido_model.py`, `models/relatorio_model.py`; `controllers.py` vira um controller por domínio;
 as chamadas `app.add_url_rule(...)` viram Blueprints em `views/`.
 
-## T-04 — Endpoints administrativos perigosos
+## T-04 — Proteção de endpoints críticos
 
-Execução arbitrária (SQL/código vindo do request) não tem versão segura: remova a capacidade. Endpoints
-destrutivos legítimos ficam atrás de um guard configurável e desligado por padrão.
+**Endpoint crítico** é todo endpoint que destrói dados ou concede privilégio. Ele **nunca** fica aberto
+depois da refatoração, e o finding correspondente **não pode** ser rebaixado a recomendação. Inventarie
+os críticos a partir do inventário de endpoints da Fase 1:
+
+| Tipo | Sinais | Exigência mínima |
+|---|---|---|
+| Execução arbitrária | SQL/código/comando vindo do request | Remover a capacidade (403 ou 410) |
+| Administrativo | `/admin/*`, reset, seed, relatórios financeiros/admin | Papel admin |
+| Exclusão | **todo** `DELETE` (e rotas `POST .../delete`) de qualquer recurso | Usuário autenticado; excluir **outro usuário** exige papel admin |
+| Troca de privilégio | `PUT/PATCH` que altera `role`, `tipo`, `is_admin`, `active`/`ativo`; `POST` de criação que aceita `role` vindo do payload | Papel admin para definir valor diferente do default/atual |
+
+**De onde vem a credencial (escolha nesta ordem):**
+
+1. **A API tem login** (`/login`, `/auth`, `/token`): o login passa a emitir um token assinado (T-06) e o
+   guard valida esse token no header `Authorization: Bearer <token>`. É o mesmo token para todo o projeto.
+   Emitir o token e não exigi-lo em nenhuma rota **não resolve** AP-04 nem AP-12.
+2. **A API não tem login:** um token de admin vindo do ambiente (`ADMIN_TOKEN`) no header `X-Admin-Token`,
+   comparado em tempo constante; sem `ADMIN_TOKEN` configurado, a rota responde 403.
+
+Respostas padronizadas: sem token ou token inválido/expirado → **401**; token válido sem o papel exigido
+→ **403**. O guard é um middleware/decorator único, aplicado na camada View (rota); o controller recebe o
+usuário autenticado quando a regra depende dele (ex.: "só admin altera `role`"). Rotas de leitura e escritas
+comuns continuam públicas para não quebrar o contrato além do necessário.
+
+**Antes (troca de papel e exclusão abertas, token falso no login)**
+```python
+@user_bp.route('/users/<int:user_id>', methods=['PUT'])
+def update_user(user_id):
+    ...
+    if 'role' in data:
+        user.role = data['role']          # qualquer cliente se promove a admin
+
+@user_bp.route('/users/<int:user_id>', methods=['DELETE'])
+def delete_user(user_id): ...            # qualquer cliente apaga qualquer usuário
+
+return jsonify({'token': 'fake-jwt-token-' + str(user.id)})
+```
+**Depois (Flask)**
+```python
+# services/token_service.py — emitido no login, validado no guard
+class TokenService:
+    def __init__(self, secret_key: str, max_age_seconds: int):
+        self._serializer = URLSafeTimedSerializer(secret_key, salt="auth-token")
+        self._max_age = max_age_seconds
+
+    def issue(self, user_id: int) -> str:
+        return self._serializer.dumps({"uid": user_id})
+
+    def verify(self, token: str) -> int | None:
+        try:
+            return self._serializer.loads(token, max_age=self._max_age)["uid"]
+        except (BadSignature, SignatureExpired, KeyError, TypeError):
+            return None
+
+# middlewares/auth.py
+def require_auth(role: str | None = None):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            header = request.headers.get("Authorization", "")
+            token = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else ""
+            user_id = current_app.extensions["token_service"].verify(token) if token else None
+            user = db.session.get(User, user_id) if user_id else None
+            if user is None or not user.active:
+                raise UnauthorizedError("Autenticação necessária")
+            if role and user.role != role:
+                raise ForbiddenError("Permissão insuficiente")
+            g.current_user = user
+            return view(*args, **kwargs)
+        return wrapper
+    return decorator
+
+# routes/user_routes.py
+@user_bp.delete("/users/<int:user_id>")
+@require_auth(role="admin")
+def delete_user(user_id):
+    return jsonify(user_controller.delete(user_id)), 200
+
+@user_bp.put("/users/<int:user_id>")
+def update_user(user_id):
+    # rota continua pública para nome/e-mail; o controller exige admin só se o payload muda privilégio
+    return jsonify(user_controller.update(user_id, request.get_json(silent=True), current_user_or_none())), 200
+
+# controllers/user_controller.py
+PRIVILEGED_FIELDS = ("role", "active")
+def update(self, user_id, data, actor):
+    if any(f in data for f in PRIVILEGED_FIELDS):
+        if actor is None:
+            raise UnauthorizedError("Autenticação necessária para alterar privilégios")
+        if not actor.is_admin():
+            raise ForbiddenError("Apenas admin altera role/active")
+    ...
+
+# tasks e categorias: excluir exige usuário autenticado
+@task_bp.delete("/tasks/<int:task_id>")
+@require_auth()
+def delete_task(task_id): ...
+```
+`current_user_or_none()` usa o mesmo parser do guard, mas devolve `None` em vez de levantar 401 quando não há
+header, para rotas em que só parte do payload é protegida.
+
+**Depois (Express, API sem login)**
+```js
+function requireAdminToken(config) {
+  return (req, res, next) => {
+    const provided = Buffer.from(req.get('x-admin-token') || '');
+    const expected = Buffer.from(config.adminToken || '');
+    if (!config.adminToken || provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+      return next(new ForbiddenError('Acesso negado'));
+    }
+    next();
+  };
+}
+router.delete('/users/:id', requireAdminToken(config), asyncHandler(userController.remove));
+```
+
+Toda rota crítica protegida entra em "Intentional Contract Changes" com o status antigo e o novo (ex.:
+`DELETE /tasks/<id>` sem token: 200 → 401). A validação (`validation.md`) chama cada rota crítica três
+vezes: sem token (401/403), com token sem papel (403, quando houver papel) e com token admin (status do
+baseline).
+
+**Execução arbitrária (antes/depois)**
 
 **Antes**
 ```python
@@ -157,7 +277,7 @@ destrutivos legítimos ficam atrás de um guard configurável e desligado por pa
 def executar_query():
     cursor.execute(request.get_json().get("sql", ""))
 ```
-**Depois**
+**Depois** (variante para API **sem** login; com login, use `require_auth(role="admin")` em vez deste guard)
 ```python
 # src/middlewares/auth.py
 def require_admin_token(view):
@@ -246,7 +366,9 @@ return jsonify({"status": "ok", "database": "connected", "counts": counts})
 logger.info('Processando pagamento', { cardLast4: card.slice(-4) });
 ```
 Para autenticação falsa (`'fake-jwt-token-' + id`), troque por token assinado com a `SECRET_KEY`
-(`itsdangerous.URLSafeTimedSerializer` no Flask, `crypto.createHmac` no Node) mantendo o campo `token`.
+(`itsdangerous.URLSafeTimedSerializer` no Flask, `crypto.createHmac` no Node) mantendo o campo `token`, e
+**exija esse token** nos endpoints críticos (T-04). Se a API tem login mas não devolve token, acrescente o
+campo `token` à resposta do login (mudança aditiva).
 
 ## T-07 — Regra de negócio sai do controller/rota
 
@@ -606,7 +728,8 @@ Remova imports não usados (verifique com busca textual antes) e funções sem c
 ## Ordem recomendada de execução
 
 1. **Estrutura e config (T-01, T-03, T-08):** cria pastas, config, composition root e conexão injetada.
-2. **Segurança (T-02, T-04, T-05, T-06):** queries, endpoints admin, senhas, serialização.
+2. **Segurança (T-02, T-04, T-05, T-06):** queries, endpoints críticos (admin, exclusões, troca de papel),
+   senhas, token, serialização.
 3. **Camadas (T-07, T-12, T-13):** controllers finos, validators, erro central.
 4. **Dados (T-09, T-10, T-11):** transações, async, N+1.
 5. **Acabamento (T-14, T-15, T-16, T-17).**

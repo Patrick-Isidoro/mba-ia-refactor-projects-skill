@@ -24,7 +24,7 @@ Explique o ajuste na descrição do finding.
 | AP-01 | Credenciais e segredos hardcoded | CRITICAL | T-01 |
 | AP-02 | SQL Injection (query montada com string) | CRITICAL | T-02 |
 | AP-03 | God Class / God File | CRITICAL | T-03 |
-| AP-04 | Endpoint administrativo/destrutivo sem proteção ou execução arbitrária | CRITICAL | T-04 |
+| AP-04 | Endpoint crítico sem proteção (admin, exclusão, troca de privilégio) ou execução arbitrária | CRITICAL | T-04 |
 | AP-05 | Armazenamento inseguro de senha | CRITICAL | T-05 |
 | AP-06 | Exposição de dados sensíveis em respostas ou logs | CRITICAL | T-06 |
 | AP-07 | Regra de negócio em controller/rota (Fat Controller) | HIGH | T-07 |
@@ -32,7 +32,7 @@ Explique o ajuste na descrição do finding.
 | AP-09 | Acoplamento forte sem injeção de dependência | HIGH | T-08 |
 | AP-10 | Escrita multi-etapa sem transação / integridade referencial | HIGH | T-09 |
 | AP-11 | Configuração insegura de execução (debug, bind, CORS aberto) | HIGH | T-01 |
-| AP-12 | Autenticação falsa ou ausente em fluxo sensível | HIGH | T-06 / recomendação |
+| AP-12 | Autenticação falsa ou ausente em fluxo sensível | HIGH | T-06 + T-04 |
 | AP-13 | Callback hell / fluxo assíncrono aninhado | MEDIUM | T-10 |
 | AP-14 | Queries N+1 e agregações repetidas | MEDIUM | T-11 |
 | AP-15 | Validação de entrada ausente ou inconsistente | MEDIUM | T-12 |
@@ -82,13 +82,18 @@ Liste **todas** as funções afetadas no mesmo finding.
 - Arquivo > ~300 linhas ou função > ~50 linhas com vários níveis de aninhamento.
 Informe o intervalo de linhas (`arquivo:1-350`).
 
-### AP-04 — Endpoint administrativo/destrutivo sem proteção ou execução arbitrária
-**Por que importa:** qualquer cliente pode apagar o banco ou executar comandos.
+### AP-04 — Endpoint crítico sem proteção ou execução arbitrária
+**Por que importa:** qualquer cliente pode apagar dados, se promover a admin ou executar comandos.
 **Sinais:**
 - Rotas `/admin/*`, `reset`, `drop`, `delete-all` sem verificação de autenticação/autorização.
 - Endpoint que recebe SQL, comando ou código do corpo da requisição e executa (`execute(dados["sql"])`,
   `eval(`, `exec(`, `child_process.exec(req.body...)`).
-- `DELETE` de recurso sem checagem de permissão em API que possui papéis (`role`, `tipo`, `admin`).
+- Qualquer `DELETE` (ou rota equivalente de exclusão) sem autenticação, de qualquer recurso.
+- Troca de privilégio sem autorização: `PUT/PATCH` que grava `role`, `tipo`, `is_admin`, `active` vindo do
+  payload (`user.role = data['role']`), ou criação de usuário que aceita `role` do payload.
+- API que tem papéis (`role`, `tipo`, `admin`) mas nenhuma rota consulta o papel.
+**Correção obrigatória (T-04):** este finding nunca vira recomendação. Liste no finding cada endpoint
+crítico encontrado (método + rota + arquivo:linha), porque a Fase 3 protege e valida um a um.
 
 ### AP-05 — Armazenamento inseguro de senha
 **Por que importa:** vazamento do banco vira vazamento de senhas reutilizadas em outros serviços.
@@ -158,8 +163,10 @@ origens, porta e URIs fixas no código, `NODE_ENV` ignorado.
 **Por que importa:** o cliente acredita estar protegido.
 **Sinais:** token previsível (`'fake-jwt-token-' + id`), login que devolve o usuário sem emitir credencial,
 rotas de escrita sem nenhum middleware de auth em API que tem login.
-**Correção:** emitir token assinado é escopo da refatoração; **exigir** autenticação em rotas que não
-exigiam quebra o contrato — registre como recomendação, não aplique sem pedido do usuário.
+**Correção:** emitir token assinado no login (T-06) **e exigi-lo nos endpoints críticos** — exclusões,
+troca de privilégio e rotas admin (T-04). Token emitido e não exigido em nenhuma rota mantém o finding
+aberto. Exigir autenticação também nas leituras e escritas comuns (listar, criar, editar campos não
+privilegiados) muda o contrato de todos os clientes: isso sim fica como recomendação.
 
 ---
 

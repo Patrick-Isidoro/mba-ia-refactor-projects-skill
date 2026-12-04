@@ -1,44 +1,38 @@
-import logging
-
-from controllers.common import get_or_404
 from database import db
 from models.category import Category
-from models.task import Task
+from utils.constants import DEFAULT_COLOR
+from utils.errors import NotFoundError
 from utils.validators import validate_category_create, validate_category_update
 
-logger = logging.getLogger(__name__)
 
-CATEGORY_NOT_FOUND = 'Categoria não encontrada'
+def _get_category(category_id: int) -> Category:
+    category = db.session.get(Category, category_id)
+    if category is None:
+        raise NotFoundError('Categoria não encontrada')
+    return category
 
 
-class CategoryController:
-    def list_categories(self):
-        task_counts = Task.count_grouped_by(Task.category_id)
-        result = []
-        for category in Category.list_all():
-            data = category.to_dict()
-            data['task_count'] = task_counts.get(category.id, 0)
-            result.append(data)
-        return result
+def list_categories() -> list[dict]:
+    return [{**category.to_dict(), 'task_count': count} for category, count in Category.list_with_task_counts()]
 
-    def create_category(self, payload):
-        category = Category(**validate_category_create(payload))
-        db.session.add(category)
-        db.session.commit()
-        logger.info('Categoria criada: id=%s', category.id)
-        return category.to_dict()
 
-    def update_category(self, category_id, payload):
-        category = get_or_404(Category, category_id, CATEGORY_NOT_FOUND)
-        for name, value in validate_category_update(payload).items():
-            setattr(category, name, value)
-        db.session.commit()
-        return category.to_dict()
+def create_category(data) -> dict:
+    category = Category(**validate_category_create(data, DEFAULT_COLOR))
+    db.session.add(category)
+    db.session.commit()
+    return category.to_dict()
 
-    def delete_category(self, category_id):
-        category = get_or_404(Category, category_id, CATEGORY_NOT_FOUND)
-        Task.unassign_category(category_id)  # tasks ficam sem categoria, na mesma transação
-        db.session.delete(category)
-        db.session.commit()
-        logger.info('Categoria deletada: id=%s', category_id)
-        return {'message': 'Categoria deletada'}
+
+def update_category(category_id: int, data) -> dict:
+    category = _get_category(category_id)
+    for name, value in validate_category_update(data).items():
+        setattr(category, name, value)
+    db.session.commit()
+    return category.to_dict()
+
+
+def delete_category(category_id: int) -> dict:
+    category = _get_category(category_id)
+    db.session.delete(category)  # tasks ficam com category_id = NULL
+    db.session.commit()
+    return {'message': 'Categoria deletada'}

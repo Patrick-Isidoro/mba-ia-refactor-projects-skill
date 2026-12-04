@@ -126,14 +126,18 @@ O objetivo é mudar a arquitetura, não a API. Mantenha:
 Mudanças intencionais permitidas, que devem ser listadas no resumo da Fase 3:
 
 - Remover campos sensíveis da resposta (senha, hash, `secret_key`).
-- Proteger endpoints administrativos/destrutivos (exigir token de admin configurado em env; sem token
-  configurado, o endpoint responde `403`).
+- **Proteger todos os endpoints críticos** (T-04): rotas admin, todo `DELETE` e toda troca de privilégio
+  (`role`, `tipo`, `active`). Se a API tem login, com o token assinado emitido pelo login
+  (`Authorization: Bearer`); se não tem, com `ADMIN_TOKEN` do ambiente. Isso é **obrigatório**, não
+  opcional: deixar um endpoint crítico aberto reprova a refatoração.
+- Acrescentar `token` à resposta do login quando o login não devolvia credencial (mudança aditiva).
 - Remover execução de SQL/código arbitrário, ou restringi-la de forma que não seja mais arbitrária.
 - Trocar `500` por `400` quando a causa era entrada inválida que antes estourava exceção.
 - Mensagens de texto que admitiam bug (ex.: "dados ficaram sujos") passam a descrever o comportamento correto.
 
-Fora do escopo (registrar como recomendação, não aplicar): exigir autenticação em rotas que eram públicas,
-trocar banco de dados, adicionar paginação que muda o formato da resposta, mudar o framework.
+Fora do escopo (registrar como recomendação, não aplicar): exigir autenticação em leituras e escritas
+**comuns** (listar, criar, editar campos não privilegiados), trocar banco de dados, adicionar paginação que
+muda o formato da resposta, mudar o framework. Nenhum finding CRITICAL pode ir para esta lista.
 
 ## Projeto parcialmente organizado: checklist de evolução
 
@@ -142,6 +146,7 @@ trocar banco de dados, adicionar paginação que muda o formato da resposta, mud
 - [ ] Validação duplicada em criar/atualizar → validator único.
 - [ ] `utils` com funções/constantes não usadas → usar ou remover.
 - [ ] Service com credencial no construtor → receber config por injeção.
+- [ ] Token emitido no login mas não exigido em lugar nenhum → guard nos endpoints críticos (T-04).
 - [ ] Rotas de um domínio em Blueprint de outro (ex.: categorias em `report_routes`) → Blueprint próprio,
       mesmo path.
 - [ ] `create_all()`/seed executados em import de módulo → mover para a factory.

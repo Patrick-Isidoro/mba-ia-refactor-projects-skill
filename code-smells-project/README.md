@@ -1,34 +1,40 @@
 # code-smells-project
 
-API de E-commerce em Python/Flask usada como entrada do desafio `refactor-arch`.
+API de E-commerce em Python/Flask, refatorada para MVC a partir do desafio `refactor-arch`.
 
 ## Como rodar
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env   # opcional: ajuste as variáveis e exporte-as no shell
+cp .env.example .env   # opcional: ajuste e exporte as variáveis (SECRET_KEY, PORT, ...)
 python app.py
 ```
 
-A aplicação sobe em `http://localhost:5000`. O banco SQLite (`DATABASE_PATH`, padrão `loja.db`) é criado automaticamente no primeiro boot, já com produtos e usuários de exemplo (`SEED_DEMO_DATA=true`).
+A aplicação sobe em `http://127.0.0.1:5000` (use `HOST=0.0.0.0` para expor na rede). O banco SQLite
+(`DATABASE_PATH`, padrão `loja.db`) é criado automaticamente no primeiro boot, já com produtos e usuários de
+exemplo (senhas gravadas com hash). Todas as variáveis estão documentadas em `.env.example`.
 
-Toda a configuração vem de variáveis de ambiente (veja `.env.example`). Por padrão o servidor escuta só em `127.0.0.1` e com debug desligado; use `HOST=0.0.0.0` e `FLASK_DEBUG=true` apenas em desenvolvimento local.
+## Autenticação
 
-### Endpoints administrativos
+`POST /login` devolve `dados.token`. Endpoints críticos exigem `Authorization: Bearer <token>` de um usuário
+`admin` (seed: `admin@loja.com` / `admin123`):
 
-`POST /admin/reset-db` exige o header `X-Admin-Token` igual a `ADMIN_TOKEN`. Sem `ADMIN_TOKEN` configurado, responde `403`. `POST /admin/query` (execução de SQL arbitrário) foi removido e sempre responde `403`.
+- `POST /admin/reset-db`
+- `POST /admin/query` (apenas uma consulta `SELECT`, em conexão somente leitura)
+- `DELETE /produtos/<id>`
+- `PUT /pedidos/<id>/status`
 
 ## Estrutura
 
 ```
-app.py                 entry point (python app.py)
-src/app.py             create_app(): composition root
-src/config/            configuração via variáveis de ambiente
-src/database.py        conexão por requisição, schema e seed
-src/models/            SQL parametrizado e regras de domínio
-src/controllers/       casos de uso (validação, orquestração, erros de domínio)
-src/views/             Blueprints HTTP
-src/services/          integrações (notificações)
-src/middlewares/       autenticação admin e tratamento central de erros
-src/utils/             constantes, validadores e exceções
+app.py                  # entry point fino (python app.py)
+src/app.py              # create_app: composition root
+src/config/             # Settings lidas do ambiente
+src/database.py         # conexão por requisição, schema e seed
+src/models/             # SQL parametrizado e regras de domínio
+src/controllers/        # casos de uso
+src/views/              # Blueprints (HTTP)
+src/services/           # notificações e token
+src/middlewares/        # auth guard e handler central de erros
+src/utils/              # erros, validadores e constantes
 ```

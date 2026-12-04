@@ -1,22 +1,22 @@
-"""Exceções de domínio convertidas em JSON pelo error handler central."""
+"""Erros de domínio convertidos em JSON pelo handler central."""
 
 
 class AppError(Exception):
     status_code = 500
 
-    def __init__(self, message: str, *, sucesso: bool | None = None, status_code: int | None = None):
+    def __init__(self, message: str, status_code: int | None = None, com_sucesso: bool = False):
         super().__init__(message)
         self.message = message
-        # Algumas respostas de erro do contrato original incluem "sucesso": False e outras não.
-        self.sucesso = sucesso
-        if status_code is not None:
+        if status_code:
             self.status_code = status_code
+        # Algumas respostas de erro legadas incluem "sucesso": false; o contrato é preservado por rota.
+        self.com_sucesso = com_sucesso
 
     def to_dict(self) -> dict:
-        body = {"erro": self.message}
-        if self.sucesso is not None:
-            body["sucesso"] = self.sucesso
-        return body
+        payload = {"erro": self.message}
+        if self.com_sucesso:
+            payload["sucesso"] = False
+        return payload
 
 
 class ValidationError(AppError):
@@ -33,3 +33,7 @@ class ForbiddenError(AppError):
 
 class NotFoundError(AppError):
     status_code = 404
+
+
+class ConflictError(AppError):
+    status_code = 409

@@ -115,7 +115,9 @@ Só execute após confirmação explícita.
 2. Escreva um plano curto (arquivos a criar, mover, remover) e execute-o.
 3. Para cada finding do relatório, aplique a transformação correspondente de
    `references/refactoring-playbook.md`. Um finding só sai da lista quando o código que o causava deixou de
-   existir.
+   existir. **Findings CRITICAL são sempre corrigidos**, nunca rebaixados a recomendação. Em especial,
+   todo endpoint crítico (rotas admin, exclusões, troca de `role`/`active`) termina protegido pelo guard
+   do T-04. Se a API tem login, o guard usa o token emitido pelo próprio login.
 4. Mantenha o comando de execução original funcionando (`python app.py`, `npm start`, etc.). Se o entry
    point mudar de lugar, deixe o antigo como ponte fina para o novo.
 5. Crie `.env.example` com todas as variáveis de configuração e defaults seguros para desenvolvimento.
@@ -145,7 +147,8 @@ PHASE 3: REFACTORING COMPLETE
 ## Validation
   ✓ Application boots without errors (<comando>)
   ✓ All endpoints respond correctly (<N>/<N> match baseline)
-  ✓ Re-audit: <N> remaining findings (<lista ou "none">)
+  ✓ Critical endpoints protected (<N>/<N>: METHOD /rota → 401 sem token, <status> com admin)
+  ✓ Re-audit: <N> remaining findings (<lista ou "none">; nenhum CRITICAL)
 ================================
 ```
 

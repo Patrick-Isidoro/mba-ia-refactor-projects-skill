@@ -1,22 +1,24 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, current_app, jsonify, request
 
-from src.controllers.admin_controller import AdminController
-from src.middlewares.auth import require_admin_token
-from src.utils.errors import ForbiddenError
+from src.middlewares.auth import require_auth
+from src.utils.constants import TipoUsuario
+
+admin_bp = Blueprint("admin", __name__)
 
 
-def create_admin_blueprint(controller: AdminController) -> Blueprint:
-    bp = Blueprint("admin", __name__)
+def _controller():
+    return current_app.extensions["controllers"]["admin"]
 
-    @bp.post("/admin/reset-db")
-    @require_admin_token
-    def reset_database():
-        controller.resetar_banco()
-        return jsonify({"mensagem": "Banco de dados resetado", "sucesso": True}), 200
 
-    @bp.post("/admin/query")
-    def executar_query():
-        # Rota mantida para não virar 404 silencioso: execução de SQL arbitrário foi removida.
-        raise ForbiddenError("Execução de SQL arbitrário foi removida por segurança", sucesso=False)
+@admin_bp.post("/admin/reset-db")
+@require_auth(role=TipoUsuario.ADMIN.value)
+def reset_database():
+    _controller().resetar_banco()
+    return jsonify({"mensagem": "Banco de dados resetado", "sucesso": True}), 200
 
-    return bp
+
+@admin_bp.post("/admin/query")
+@require_auth(role=TipoUsuario.ADMIN.value)
+def executar_query():
+    dados = _controller().consultar(request.get_json(silent=True))
+    return jsonify({"dados": dados, "sucesso": True}), 200

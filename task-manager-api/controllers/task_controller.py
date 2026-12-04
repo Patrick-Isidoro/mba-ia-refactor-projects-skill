@@ -1,94 +1,93 @@
 import logging
 
-from controllers.common import get_or_404
 from database import db
 from models.category import Category
 from models.task import Task, completion_rate
 from models.user import User
 from utils.constants import TASK_STATUSES
+from utils.errors import NotFoundError
 from utils.time import utcnow
-from utils.validators import validate_task_create, validate_task_search, validate_task_update
+from utils.validators import parse_optional_int_arg, validate_task_create, validate_task_update
 
 logger = logging.getLogger(__name__)
 
-TASK_NOT_FOUND = 'Task não encontrada'
-USER_NOT_FOUND = 'Usuário não encontrado'
-CATEGORY_NOT_FOUND = 'Categoria não encontrada'
+
+def _get_task(task_id: int) -> Task:
+    task = db.session.get(Task, task_id)
+    if task is None:
+        raise NotFoundError('Task não encontrada')
+    return task
 
 
-class TaskController:
-    def __init__(self, notifier):
-        self._notifier = notifier
+def _ensure_references(fields: dict) -> None:
+    if fields.get('user_id') and db.session.get(User, fields['user_id']) is None:
+        raise NotFoundError('Usuário não encontrado')
+    if fields.get('category_id') and db.session.get(Category, fields['category_id']) is None:
+        raise NotFoundError('Categoria não encontrada')
 
-    def list_tasks(self):
-        now = utcnow()
-        result = []
-        for task in Task.list_with_relations():
-            data = task.to_dict()
-            data['overdue'] = task.is_overdue(now)
-            data['user_name'] = task.user.name if task.user else None
-            data['category_name'] = task.category.name if task.category else None
-            result.append(data)
-        return result
 
-    def get_task(self, task_id):
-        task = get_or_404(Task, task_id, TASK_NOT_FOUND)
+def list_tasks() -> list[dict]:
+    now = utcnow()
+    result = []
+    for task in Task.list_with_relations():
         data = task.to_dict()
-        data['overdue'] = task.is_overdue()
-        return data
+        data['overdue'] = task.is_overdue(now)
+        data['user_name'] = task.user.name if task.user else None
+        data['category_name'] = task.category.name if task.category else None
+        result.append(data)
+    return result
 
-    def create_task(self, payload):
-        fields = validate_task_create(payload)
-        assignee = self._resolve_references(fields)
-        task = Task(**fields)
-        db.session.add(task)
-        db.session.commit()
-        logger.info('Task criada: id=%s', task.id)
-        if assignee:
-            self._notifier.notify_task_assigned(assignee, task)
-        return task.to_dict()
 
-    def update_task(self, task_id, payload):
-        task = get_or_404(Task, task_id, TASK_NOT_FOUND)
-        fields = validate_task_update(payload)
-        assignee = self._resolve_references(fields)
-        previous_user_id = task.user_id
-        task.apply(fields)
-        db.session.commit()
-        logger.info('Task atualizada: id=%s', task.id)
-        if assignee and assignee.id != previous_user_id:
-            self._notifier.notify_task_assigned(assignee, task)
-        return task.to_dict()
+def get_task(task_id: int) -> dict:
+    task = _get_task(task_id)
+    return {**task.to_dict(), 'overdue': task.is_overdue()}
 
-    def delete_task(self, task_id):
-        task = get_or_404(Task, task_id, TASK_NOT_FOUND)
-        db.session.delete(task)
-        db.session.commit()
-        logger.info('Task deletada: id=%s', task_id)
-        return {'message': 'Task deletada com sucesso'}
 
-    def search_tasks(self, args):
-        filters = validate_task_search(args)
-        return [task.to_dict() for task in Task.search(**filters)]
+def create_task(data) -> dict:
+    fields = validate_task_create(data)
+    _ensure_references(fields)
+    task = Task()
+    task.apply(fields)
+    db.session.add(task)
+    db.session.commit()
+    logger.info('Task criada: %s', task.id)
+    return task.to_dict()
 
-    def stats(self):
-        by_status = Task.count_grouped_by(Task.status)
-        total = Task.count()
-        done = by_status.get('done', 0)
-        stats = {status: by_status.get(status, 0) for status in TASK_STATUSES}
-        stats.update({
-            'total': total,
-            'overdue': Task.count_overdue(utcnow()),
-            'completion_rate': completion_rate(done, total),
-        })
-        return stats
 
-    @staticmethod
-    def _resolve_references(fields):
-        """Garante que user/categoria referenciados existem; devolve o usuário atribuído, se houver."""
-        assignee = None
-        if fields.get('user_id'):
-            assignee = get_or_404(User, fields['user_id'], USER_NOT_FOUND)
-        if fields.get('category_id'):
-            get_or_404(Category, fields['category_id'], CATEGORY_NOT_FOUND)
-        return assignee
+def update_task(task_id: int, data) -> dict:
+    task = _get_task(task_id)
+    fields = validate_task_update(data)
+    _ensure_references(fields)
+    task.apply(fields)
+    task.updated_at = utcnow()
+    db.session.commit()
+    logger.info('Task atualizada: %s', task.id)
+    return task.to_dict()
+
+
+def delete_task(task_id: int) -> dict:
+    task = _get_task(task_id)
+    db.session.delete(task)
+    db.session.commit()
+    logger.info('Task deletada: %s', task_id)
+    return {'message': 'Task deletada com sucesso'}
+
+
+def search_tasks(args) -> list[dict]:
+    tasks = Task.search(
+        text=args.get('q', ''),
+        status=args.get('status', ''),
+        priority=parse_optional_int_arg(args.get('priority', ''), 'Prioridade inválida'),
+        user_id=parse_optional_int_arg(args.get('user_id', ''), 'user_id inválido'),
+    )
+    return [task.to_dict() for task in tasks]
+
+
+def task_stats() -> dict:
+    by_status = Task.count_by(Task.status)
+    total = sum(by_status.values())
+    stats = {'total': total}
+    stats.update({status: by_status.get(status, 0) for status in TASK_STATUSES})
+    stats['overdue'] = Task.count(Task.overdue_filter(utcnow()))
+    stats['completion_rate'] = completion_rate(stats['done'], total)
+    return stats

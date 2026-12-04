@@ -1,13 +1,9 @@
-"""Conexão SQLite por contexto de aplicação, schema e dados de demonstração."""
+"""Conexão SQLite por contexto da app, schema e seed."""
 import logging
-import secrets
 import sqlite3
 
-from flask import Flask, current_app, g
-
-from src.config.settings import Settings
-from src.models import usuario_model
-from src.utils.constants import TIPO_USUARIO_ADMIN, TIPO_USUARIO_PADRAO
+from flask import current_app, g
+from werkzeug.security import generate_password_hash
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +40,9 @@ CREATE TABLE IF NOT EXISTS itens_pedido (
     quantidade INTEGER,
     preco_unitario REAL
 );
-CREATE INDEX IF NOT EXISTS idx_itens_pedido_pedido_id ON itens_pedido (pedido_id);
-CREATE INDEX IF NOT EXISTS idx_pedidos_usuario_id ON pedidos (usuario_id);
 """
 
-PRODUTOS_DEMO = (
+PRODUTOS_SEED = [
     ("Notebook Gamer", "Notebook potente para jogos", 5999.99, 10, "informatica"),
     ("Mouse Wireless", "Mouse sem fio ergonômico", 89.90, 50, "informatica"),
     ("Teclado Mecânico", "Teclado mecânico RGB", 299.90, 30, "informatica"),
@@ -59,17 +53,21 @@ PRODUTOS_DEMO = (
     ("Hub USB", "Hub USB 3.0 7 portas", 79.90, 40, "informatica"),
     ("SSD 1TB", "SSD NVMe 1TB", 449.90, 35, "informatica"),
     ("Camiseta Dev", "Camiseta estampa código", 59.90, 100, "vestuario"),
-)
+]
 
-# Contas de demonstração para desenvolvimento local (desligue com SEED_DEMO_DATA=false).
-CLIENTES_DEMO = (
-    ("João Silva", "joao@email.com", "123456"),
-    ("Maria Santos", "maria@email.com", "senha123"),
-)
+# Usuários de demonstração para desenvolvimento local; senhas gravadas com hash.
+USUARIOS_SEED = [
+    ("Admin", "admin@loja.com", "admin123", "admin"),
+    ("João Silva", "joao@email.com", "123456", "cliente"),
+    ("Maria Santos", "maria@email.com", "senha123", "cliente"),
+]
 
 
-def connect(database_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(database_path)
+def connect(database_path: str, read_only: bool = False) -> sqlite3.Connection:
+    if read_only:
+        conn = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
+    else:
+        conn = sqlite3.connect(database_path)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -80,39 +78,28 @@ def get_db() -> sqlite3.Connection:
     return g.db
 
 
-def close_db(_exc: BaseException | None = None) -> None:
+def close_db(_exc=None) -> None:
     db = g.pop("db", None)
     if db is not None:
         db.close()
 
 
-def _seed(db: sqlite3.Connection, settings: Settings) -> None:
-    with db:
-        db.executemany(
-            "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
-            PRODUTOS_DEMO,
-        )
-    admin_password = settings.seed_admin_password
-    if not admin_password:
-        admin_password = secrets.token_urlsafe(16)
-        logger.warning("SEED_ADMIN_PASSWORD não definido: conta admin@loja.com criada com senha aleatória")
-    usuario_model.criar(db, "Admin", "admin@loja.com", admin_password, TIPO_USUARIO_ADMIN)
-    for nome, email, senha in CLIENTES_DEMO:
-        usuario_model.criar(db, nome, email, senha, TIPO_USUARIO_PADRAO)
-    logger.info("Banco populado com dados de demonstração")
-
-
-def init_db(db: sqlite3.Connection, settings: Settings) -> None:
+def init_db(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
-    banco_vazio = db.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0
-    if banco_vazio and settings.seed_demo_data:
-        _seed(db, settings)
-    migradas = usuario_model.migrar_senhas_legadas(db)
-    if migradas:
-        logger.info("%d senha(s) legada(s) convertida(s) para hash", migradas)
+    if db.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0:
+        with db:
+            db.executemany(
+                "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
+                PRODUTOS_SEED,
+            )
+            db.executemany(
+                "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
+                [(nome, email, generate_password_hash(senha), tipo) for nome, email, senha, tipo in USUARIOS_SEED],
+            )
+        logger.info("Banco populado com dados de exemplo")
 
 
-def init_app(app: Flask, settings: Settings) -> None:
+def init_app(app) -> None:
     app.teardown_appcontext(close_db)
     with app.app_context():
-        init_db(get_db(), settings)
+        init_db(get_db())

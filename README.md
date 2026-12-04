@@ -108,7 +108,7 @@ Antes de escrever a skill, li o código dos três projetos e subi cada aplicaç�
 - **O `SKILL.md` é o roteiro, as referências são o conhecimento.** O `SKILL.md` tem só o fluxo: o que fazer em cada fase, em que ordem e com que formato de saída. Ele diz *quando* ler cada referência (tabela no topo). Isso evita carregar 1.300 linhas de contexto de uma vez e deixa claro para o modelo qual conhecimento vale em qual momento.
 - **A pausa da Fase 2 é uma regra explícita, com o porquê.** A instrução "PARE AQUI" lista as respostas aceitas (`y`, `sim`...) e define que uma resposta ambígua encerra a execução. A única escrita permitida antes da confirmação é o relatório no caminho passado como argumento (`/refactor-arch ../reports/audit-project-1.md`), que não toca no código.
 - **Baseline antes, validação depois.** A Fase 1 sobe a aplicação original e registra o status de cada endpoint. A Fase 3 repete a chamada e compara. "Endpoints respondem corretamente" vira uma comparação objetiva, não uma impressão.
-- **Contrato público preservado.** As guidelines definem o que não pode mudar (rotas, métodos, nomes de campos, status, comando de execução) e listam as únicas quebras aceitas: remover senha ou segredo da resposta, proteger endpoint admin, remover execução de SQL arbitrário. Toda quebra aparece no resumo final. Exigir autenticação em rotas públicas fica como recomendação, porque mudaria o contrato.
+- **Contrato público preservado.** As guidelines definem o que não pode mudar (rotas, métodos, nomes de campos, status, comando de execução) e listam as únicas quebras aceitas: remover senha ou segredo da resposta, proteger **endpoints críticos** (rotas admin, exclusões e troca de papel) e remover execução de SQL arbitrário. Toda quebra aparece no resumo final. Proteger os endpoints críticos é obrigatório, e nenhum finding CRITICAL pode virar recomendação. Só exigir login em leituras e escritas comuns fica fora do escopo.
 - **Rastreabilidade por ID.** Catálogo (`AP-xx`) → finding (`F-xx`) → transformação (`T-xx`). O resumo da Fase 3 diz o que foi feito para cada `F-xx`.
 
 ### Anti-patterns do catálogo
@@ -134,12 +134,23 @@ O catálogo também traz uma regra de ajuste de severidade (sobe um nível em fl
 
 ### Desafios e como resolvi
 
-1. **A Fase 1 sumiu da saída (iteração 1 → 2).** Na primeira rodada, a skill fez toda a análise da Fase 1 nos projetos 1 e 2, inclusive o baseline, mas não imprimiu o bloco `PHASE 1: PROJECT ANALYSIS`. Escreveu só "Fase 1: código lido (4 arquivos, 780 linhas)" e foi direto ao relatório. No projeto 3 o bloco saiu. A instrução "imprima o resumo" era fraca demais diante de uma Fase 2 longa. Na v2, o `SKILL.md` diz que o bloco é um entregável e não pode virar comentário de progresso, e que ele abre tanto o arquivo do relatório quanto a mensagem final da Fase 2. Essa mensagem é a que o humano lê para decidir e, em modo não interativo, é a única que aparece. Os projetos 1 e 2 foram revertidos ao código original e reexecutados do zero com a v2. Assim relatório e refatoração saem da mesma execução. O projeto 3 já tinha impresso o bloco com a v1; o resumo foi copiado literalmente da saída dessa execução para o topo de `audit-project-3.md`. A pasta da skill nos três projetos é a v2.
-2. **Segurança × contrato público.** Vários findings só se resolvem mudando a resposta da API: senha em `/usuarios`, `secret_key` no `/health`, `/admin/query` executando SQL. Sem uma regra, o modelo oscilava entre não corrigir e quebrar a API inteira. As guidelines passaram a listar exatamente quais quebras são aceitas e exigem que cada uma apareça em "Intentional Contract Changes". Exigir autenticação em rotas públicas ficou explicitamente fora do escopo (vira recomendação), porque mudaria o contrato de todos os clientes.
+1. **A Fase 1 sumiu da saída (iteração 1 → 2).** Na primeira rodada, a skill fez toda a análise da Fase 1 nos projetos 1 e 2, inclusive o baseline, mas não imprimiu o bloco `PHASE 1: PROJECT ANALYSIS`. Escreveu só "Fase 1: código lido (4 arquivos, 780 linhas)" e foi direto ao relatório. No projeto 3 o bloco saiu. A instrução "imprima o resumo" era fraca demais diante de uma Fase 2 longa. Na v2, o `SKILL.md` diz que o bloco é um entregável e não pode virar comentário de progresso, e que ele abre tanto o arquivo do relatório quanto a mensagem final da Fase 2. Essa mensagem é a que o humano lê para decidir e, em modo não interativo, é a única que aparece. Os projetos 1 e 2 foram revertidos ao código original e reexecutados do zero com a v2. Assim relatório e refatoração saem da mesma execução. O projeto 3 foi refeito do zero mais tarde, na iteração 3 (item 7).
+2. **Segurança × contrato público.** Vários findings só se resolvem mudando a resposta da API: senha em `/usuarios`, `secret_key` no `/health`, `/admin/query` executando SQL. Sem uma regra, o modelo oscilava entre não corrigir e quebrar a API inteira. As guidelines passaram a listar exatamente quais quebras são aceitas e exigem que cada uma apareça em "Intentional Contract Changes". Na v1 e na v2, exigir autenticação em qualquer rota que antes era pública ficou fora do escopo, e foi isso que causou a reprovação descrita no item 7.
 3. **Falsos positivos.** A regra "evidência antes de opinião" e o baseline em execução fizeram a própria skill corrigir um achado do projeto 3. O relatório dizia que apagar categoria deixava tasks órfãs. Na Fase 3 a skill testou, viu que o SQLAlchemy já zera o `category_id`, reclassificou o finding e atualizou o relatório antes de refatorar.
 4. **Projeto parcialmente organizado.** Sem orientação, a tendência é jogar tudo em `src/` como nos monolitos. A classificação da Fase 1 (Monolítica / Parcialmente em camadas) passou a decidir a estratégia. No projeto 3 a skill manteve `models/`, `routes/` e `services/`, criou `controllers/`, `config/` e `middlewares/`, e separou categorias num Blueprint próprio.
 5. **Validar sem sujar o repositório.** Os projetos criam `loja.db`/`tasks.db` no diretório. O `validation.md` manda rodar o baseline a partir de uma cópia descartável ou com o banco apontado para um arquivo temporário, e conferir `git status` no fim. Nenhum `.db` ou `__pycache__` ficou nos projetos.
 6. **Confirmação em modo não interativo.** As execuções usaram `claude -p` (headless). A pausa da Fase 2 encerra a sessão com a pergunta `[y/n]`. Depois de revisar o relatório, a resposta foi enviada com `claude -p "y" --resume <session_id>`, que retoma a mesma conversa. É o mesmo fluxo do modo interativo, com o humano no meio.
+7. **Revisão do professor: endpoints críticos abertos no projeto 3 (iteração 2 → 3).** A primeira entrega foi reprovada por um único ponto. No `task-manager-api`, o F-04 (CRITICAL) ficou como recomendação:
+   - `PUT /users/<id>` aceitava trocar o `role` para `admin` sem credencial;
+   - as exclusões de usuários, tasks e categorias seguiam sem nenhuma checagem;
+   - a Fase 3 criou um token assinado no login, mas nenhuma rota o exigia.
+
+   A causa estava na skill. A regra "exigir autenticação em rota pública quebra o contrato" valia para tudo, inclusive para o que é crítico. Na v3:
+   - **O T-04 virou "Proteção de endpoints críticos".** Ele define o que é crítico (rotas admin, todo `DELETE` e toda troca de `role`/`tipo`/`active`, inclusive na criação de usuário) e a credencial a usar. Com login, é o token emitido pelo próprio login (`Authorization: Bearer`), com 401 sem token e 403 sem o papel exigido. Sem login, é `ADMIN_TOKEN`. O playbook traz o antes/depois do `PUT /users` e do `DELETE`.
+   - **Nenhum CRITICAL pode virar recomendação** (`SKILL.md`, catálogo AP-04/AP-12 e guidelines). Token emitido e não exigido não resolve o finding.
+   - **A validação chama cada endpoint crítico três vezes:** sem token, como usuário comum e como admin. O resumo da Fase 3 ganhou a linha `Critical endpoints protected`.
+
+   Os projetos 1 e 3 foram revertidos ao código original e reexecutados do zero com a v3. O projeto 1 entrou também porque, pela regra nova, o `DELETE /produtos` e o `PUT /pedidos/<id>/status` dele também estavam abertos. O projeto 2 não tem login, e suas duas rotas críticas (`DELETE /api/users/:id` e o relatório admin) já exigiam `ADMIN_TOKEN`, que é a variante da regra para API sem login. Por isso não foi refeito. A pasta da skill nos três projetos é a v3.
 
 ---
 
@@ -151,9 +162,9 @@ Ambiente das execuções: Claude Code 2.1.295 (modelo Claude Opus 5.5) em modo h
 
 | Projeto | Stack detectada | Arquitetura detectada | CRITICAL | HIGH | MEDIUM | LOW | Total | Relatório |
 |---|---|---|---|---|---|---|---|---|
-| 1. code-smells-project | Python + Flask 3.1.1 | Monolítica | 6 | 7 | 3 | 5 | **21** | [audit-project-1.md](reports/audit-project-1.md) |
+| 1. code-smells-project | Python + Flask 3.1.1 | Monolítica | 7 | 6 | 3 | 5 | **21** | [audit-project-1.md](reports/audit-project-1.md) |
 | 2. ecommerce-api-legacy | JavaScript (Node 20) + Express 4.22.1 | Monolítica | 5 | 7 | 3 | 5 | **20** | [audit-project-2.md](reports/audit-project-2.md) |
-| 3. task-manager-api | Python + Flask 3.0.0 | Parcialmente em camadas | 4 | 5 | 6 | 5 | **20** | [audit-project-3.md](reports/audit-project-3.md) |
+| 3. task-manager-api | Python + Flask 3.0.0 | Parcialmente em camadas | 4 | 4 | 6 | 5 | **19** | [audit-project-3.md](reports/audit-project-3.md) |
 
 Cobertura da análise manual: os relatórios encontraram **todos** os problemas da seção A, nos três projetos (14/14, 12/12 e 12/12). Alguns aparecem agrupados num finding só (ex.: código morto + magic numbers), e há achados extras que eu não tinha anotado:
 - quantidade negativa no pedido aumentava o estoque (projeto 1);
@@ -165,17 +176,17 @@ Cobertura da análise manual: os relatórios encontraram **todos** os problemas 
 **Projeto 1 — code-smells-project** (monolito → MVC completo em `src/`)
 
 ```
-ANTES (4 arquivos, 780 linhas)        DEPOIS (35 arquivos .py, 1.134 linhas)
+ANTES (4 arquivos, 780 linhas)        DEPOIS (34 arquivos .py, 1.141 linhas)
 app.py         rotas + config + admin  app.py                  ponte: create_app() + run
 controllers.py 17 handlers             .env.example / .gitignore
 models.py      SQL + regra, 4 domínios src/app.py              composition root (create_app)
 database.py    conexão global + seed   src/config/settings.py  Settings.from_env()
                                        src/database.py         conexão por request (g), schema, seed
-                                       src/models/             produto, usuario, pedido, relatorio
-                                       src/controllers/        produto, usuario, pedido, relatorio, health, admin
+                                       src/models/             produto, usuario, pedido, relatorio, admin
+                                       src/controllers/        produto, usuario, pedido, relatorio, admin
                                        src/views/              Blueprints por domínio (mesmas rotas)
-                                       src/services/           notification_service
-                                       src/middlewares/        error_handler, auth (X-Admin-Token)
+                                       src/services/           notification_service, token_service (token do login)
+                                       src/middlewares/        error_handler, auth (require_auth por papel, Bearer)
                                        src/utils/              constants, errors, validators
 ```
 
@@ -198,14 +209,14 @@ src/utils.js       segredos + globais  src/database/        conexão com Promise
 **Projeto 3 — task-manager-api** (evolução da estrutura existente)
 
 ```
-ANTES (15 arquivos, 1.158 linhas)                DEPOIS (32 arquivos .py, 1.226 linhas)
+ANTES (15 arquivos, 1.158 linhas)                DEPOIS (31 arquivos .py, 1.209 linhas)
 app.py         config literal + create_all       app.py               create_app(settings) + injeção
 models/        entidades sem regra, MD5          config/settings.py   (novo)
 routes/        regra + ORM + serialização        models/              + is_overdue, hash seguro, agregações
                (categorias dentro de reports)    controllers/         (novo) task, user, auth, report, category
 services/      SMTP com senha literal, sem uso   routes/              finas; + category_routes, health_routes
-utils/helpers  funções/constantes sem uso        services/            notification (config injetada), token_service
-                                                 middlewares/         (novo) error_handler
+utils/helpers  funções/constantes sem uso        services/            token_service (token assinado do login)
+                                                 middlewares/         (novo) auth (require_auth por papel), error_handler
                                                  utils/               constants, errors, validators, time
 ```
 
@@ -220,7 +231,7 @@ utils/helpers  funções/constantes sem uso        services/            notifica
 | **Fase 2** — Relatório segue o template | ✓ | ✓ | ✓ |
 | Cada finding com arquivo e linhas exatos | ✓ | ✓ | ✓ |
 | Ordenado CRITICAL → LOW | ✓ | ✓ | ✓ |
-| Mínimo de 5 findings | ✓ 21 | ✓ 20 | ✓ 20 |
+| Mínimo de 5 findings | ✓ 21 | ✓ 20 | ✓ 19 |
 | Detecção de APIs deprecated | ✓ seção presente (nenhuma API removida no Flask 3.1) | ✓ callbacks `sqlite3` → Promises | ✓ `datetime.utcnow`, `Query.get`, MD5 |
 | Pausa e pede confirmação antes da Fase 3 | ✓ | ✓ | ✓ |
 | **Fase 3** — Estrutura segue MVC | ✓ | ✓ | ✓ |
@@ -232,28 +243,31 @@ utils/helpers  funções/constantes sem uso        services/            notifica
 | Entry point claro | ✓ `app.py` → `src/app.py` | ✓ `src/app.js` | ✓ `app.py` |
 | Aplicação inicia sem erros | ✓ | ✓ | ✓ |
 | Endpoints originais respondem corretamente | ✓ 19/19 | ✓ 3/3 | ✓ 22/22 |
+| (extra) Endpoints críticos protegidos, nenhum CRITICAL aberto | ✓ 4/4 (token do login) | ✓ 2/2 (`ADMIN_TOKEN`) | ✓ 5/5 (token do login) |
 
 ### Aplicações rodando após a refatoração
 
-Além da validação feita pela própria skill (34 casos no projeto 1 e 45 no projeto 3; no projeto 2, os 3 endpoints, com e sem token), rodei um smoke test independente, escrito antes da refatoração, com os mesmos casos sobre o código original e o refatorado. Os logs completos, com boot e resposta de cada chamada, estão em [`reports/validation-logs.md`](reports/validation-logs.md).
+Além da validação feita pela própria skill, rodei um smoke test independente, escrito antes da refatoração, com os mesmos casos sobre o código original e o refatorado. A skill testou 42 casos no projeto 1, 52 no projeto 3 e, no projeto 2, os 3 endpoints com e sem token. Nos projetos com login, o código refatorado foi exercitado três vezes: sem token, com o token de um usuário comum e com o token de um admin do seed. Os logs completos, com a matriz de status por cenário, estão em [`reports/validation-logs.md`](reports/validation-logs.md).
 
-| Projeto | Casos com o mesmo status do baseline | Diferenças (todas intencionais) |
-|---|---|---|
-| 1 | 23/25 | `POST /produtos` com `O'Reilly`: 500 → **201**; `POST /login` com `' OR '1'='1' --`: 200 (entrava como admin) → **401** |
-| 2 | 7/7 com `X-Admin-Token` | sem o token, `GET /api/admin/financial-report` e `DELETE /api/users/:id` respondem **403** |
-| 3 | 27/27 | — (o hash de senha saiu das respostas; o status não muda) |
+| Projeto | Admin: mesmo status do baseline | Endpoints críticos (sem token / usuário comum / admin) | Outras diferenças (intencionais) |
+|---|---|---|---|
+| 1 | 23/25 | `DELETE /produtos/<id>`, `PUT /pedidos/<id>/status`: **401 / 403 /** status do baseline | `O'Reilly`: 500 → **201**; login com `' OR '1'='1' --`: 200 (entrava como admin) → **401** |
+| 2 | 7/7 com `X-Admin-Token` | relatório admin e `DELETE /api/users/:id`: **403** sem o token | — |
+| 3 | 28/28 | `DELETE /tasks`, `/categories`: **401 /** 200 / 200; `DELETE /users/<id>` e `PUT /users/<id>` com `role`: **401 / 403 /** 200 | — (o hash de senha saiu das respostas; o status não muda) |
 
 Uma checagem extra, com o corpo completo de todas as respostas 2xx, não encontrou `senha`, `password`, `secret_key` nem hash nos projetos 1 e 3. No projeto 3, os 5 `DeprecationWarning` do boot original (`datetime.utcnow`) zeraram.
 
 Trecho do boot do projeto 1 refatorado:
 
 ```text
-WARNING src.app: SECRET_KEY não definida: usando chave aleatória efêmera (apenas desenvolvimento)
+SECRET_KEY não definida; usando chave aleatória (tokens expiram a cada reinício)
+INFO src.database: Banco populado com dados de exemplo
  * Serving Flask app 'src.app'
  * Debug mode: off
  * Running on http://127.0.0.1:5000
 200 GET    /produtos            {"dados":[{"ativo":1,"categoria":"informatica", ...
 401 POST   /login               {"erro":"Email ou senha inválidos","sucesso":false}   ← payload de SQL injection
+401 DELETE /produtos/11         {"erro":"Autenticação necessária"}                    ← sem token
 ```
 
 Trecho do boot do projeto 2 refatorado (o número do cartão agora sai mascarado):
@@ -277,7 +291,8 @@ INFO Processando pagamento {"card":"****4444","amount":497}
 - **Idiomas nativos de cada stack:**
   - Flask: `create_app`, Blueprints, `flask.g` + `teardown_appcontext`, `werkzeug.security`, `joinedload`/`GROUP BY`.
   - Express: factories com injeção, `express.Router`, `asyncHandler`, `crypto.scrypt`, FKs com `ON DELETE CASCADE`.
-- **O que ficou como recomendação nos três projetos:** exigir autenticação nas rotas de escrita (finding HIGH remanescente em cada relatório). A skill documentou o motivo (quebraria o contrato) e deixou o caminho pronto: no projeto 3 o token já é assinado e no projeto 1 existe o guard de admin.
+- **Endpoints críticos protegidos nos três projetos.** Com login (projetos 1 e 3), o guard usa o token assinado emitido pelo próprio login; sem login (projeto 2), usa `ADMIN_TOKEN`.
+- **O que ficou como recomendação:** só exigir login nas leituras e escritas comuns (listar, criar, editar campos não privilegiados), porque mudaria o uso da API para todos os clientes. Nenhum CRITICAL ficou aberto.
 - **Atenção para quem for usar:** os segredos que estavam no código original (`pk_live_...`, `senha_super_secreta_prod_123`, `minha-chave-super-secreta-123`) continuam no histórico do git e, num cenário real, teriam de ser rotacionados.
 
 ---
@@ -326,11 +341,14 @@ A Fase 3 já valida sozinha (boot + todos os endpoints contra o baseline). Para 
 ```bash
 # Projeto 1 — http://127.0.0.1:5000
 cd code-smells-project
-ADMIN_TOKEN=troque-me python app.py       # variáveis em .env.example; todas têm default de dev
+python app.py                             # variáveis em .env.example; todas têm default de dev
 curl -s http://127.0.0.1:5000/produtos
 curl -s -X POST http://127.0.0.1:5000/login -H 'Content-Type: application/json' \
   -d '{"email": "'"'"' OR '"'"'1'"'"'='"'"'1'"'"' --", "senha": "x"}'     # esperado: 401
-curl -s -X POST http://127.0.0.1:5000/admin/reset-db                     # esperado: 403 sem X-Admin-Token
+curl -s -X DELETE http://127.0.0.1:5000/produtos/10                      # esperado: 401 sem token
+curl -s -X POST http://127.0.0.1:5000/login -H 'Content-Type: application/json' \
+  -d '{"email": "admin@loja.com", "senha": "admin123"}'                  # admin do seed de dev → dados.token
+curl -s -X DELETE http://127.0.0.1:5000/produtos/10 -H "Authorization: Bearer <token>"   # esperado: 200
 
 # Projeto 2 — http://127.0.0.1:3000 (exemplos em api.http)
 cd ../ecommerce-api-legacy
@@ -344,7 +362,14 @@ cd ../task-manager-api
 cp .env.example .env                      # opcional: este projeto carrega .env (python-dotenv)
 python seed.py && python app.py
 curl -s http://127.0.0.1:5000/tasks
-curl -s http://127.0.0.1:5000/reports/summary
+curl -s -X PUT http://127.0.0.1:5000/users/2 -H 'Content-Type: application/json' \
+  -d '{"role": "admin"}'                                                  # esperado: 401 sem token
+curl -s -X POST http://127.0.0.1:5000/login -H 'Content-Type: application/json' \
+  -d '{"email": "maria@email.com", "password": "abcd"}'                  # usuário comum → token
+curl -s -X DELETE http://127.0.0.1:5000/users/3 -H "Authorization: Bearer <token da maria>"   # esperado: 403
+curl -s -X POST http://127.0.0.1:5000/login -H 'Content-Type: application/json' \
+  -d '{"email": "joao@email.com", "password": "1234"}'                   # admin do seed → token
+curl -s -X DELETE http://127.0.0.1:5000/tasks/1 -H "Authorization: Bearer <token do joao>"    # esperado: 200
 ```
 
 O que conferir: a aplicação sobe sem traceback, os endpoints do inventário respondem com o mesmo status de antes (tabela em `reports/validation-logs.md`), e nenhuma resposta traz senha, hash ou segredo. As variáveis de cada projeto estão documentadas no `.env.example` e no README do projeto.

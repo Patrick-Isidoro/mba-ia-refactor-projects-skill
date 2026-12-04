@@ -35,9 +35,15 @@ Para cada linha do inventário de endpoints:
 - **POST/PUT**: monte um corpo válido a partir dos campos que o handler lê (ou de `api.http`/README, se
   existirem) e um corpo inválido (campo obrigatório ausente) para cobrir 2xx e 400.
 - **DELETE**: rode por último, sobre um recurso criado pelo próprio teste quando possível.
-- Rotas destrutivas/administrativas (`/admin/reset-db`, execução de SQL): **não** chame no baseline sem
-  necessidade — elas apagam o estado. Na verificação, confirme apenas que respondem com a proteção
-  esperada (`403` sem token).
+- Rotas que apagam o banco inteiro ou executam SQL (`/admin/reset-db`, `/admin/query`): **não** chame no
+  baseline sem necessidade — elas destroem o estado. Na verificação, confirme que respondem com a proteção
+  esperada.
+- **Endpoints críticos protegidos (T-04)** — exclusões, troca de `role`/`active`, rotas admin: na
+  verificação, chame cada um **três vezes**: sem credencial (esperado 401, ou 403 no guard por
+  `ADMIN_TOKEN`), com credencial de usuário comum (403, quando houver papéis) e com credencial de admin
+  (mesmo status do baseline). Obtenha o token fazendo login com um usuário admin do seed. Rotas que
+  misturam campos comuns e privilegiados (ex.: `PUT /users/<id>`) são testadas também sem credencial
+  alterando só um campo comum (status do baseline).
 
 ```bash
 curl -s -o /tmp/resp.json -w '%{http_code}' -X POST http://127.0.0.1:<porta>/<rota> \
@@ -62,7 +68,8 @@ Rode na verificação, para os findings correspondentes:
 - SQL Injection: envie `' OR '1'='1' --` no campo de login/busca; esperado `401`/lista vazia, nunca sucesso.
 - Valores com apóstrofo (`O'Reilly`) em criação: esperado `201`, não `500`.
 - Respostas não contêm `senha`/`password`/`secret_key`.
-- Endpoints admin sem token: `403`.
+- Endpoints críticos sem credencial: `401`/`403`; troca de `role` por usuário não admin: `403`.
+- Nenhum endpoint crítico do inventário ficou sem guard (confira rota a rota no código, não só por amostragem).
 
 ## 5. Re-auditoria
 
@@ -83,6 +90,7 @@ de execução (`*.db`, `node_modules/`, `__pycache__/`) ficou para commit.
 - ✓ Boot sem erro com o comando original.
 - ✓ 100% dos endpoints do inventário respondem com o status do baseline (ou mudança intencional documentada).
 - ✓ Testes de regressão de segurança passam.
-- ✓ Re-auditoria sem findings CRITICAL/HIGH remanescentes (exceto recomendações fora de escopo, listadas).
+- ✓ Re-auditoria sem nenhum finding CRITICAL remanescente — CRITICAL nunca vira recomendação — e sem HIGH
+  remanescente, exceto recomendações fora de escopo listadas com motivo.
 
 Se qualquer item falhar: corrija, rode de novo e só então imprima o resumo da Fase 3.

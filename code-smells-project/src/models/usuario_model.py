@@ -1,14 +1,17 @@
-"""Acesso a dados de usuários. A senha só existe como hash e nunca é serializada."""
+"""Acesso a dados de usuários e verificação de senha."""
+import hmac
 import sqlite3
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from src.utils.constants import TIPO_USUARIO_PADRAO
+from src.utils.constants import TipoUsuario
 
-_PREFIXOS_HASH = ("scrypt:", "pbkdf2:")
+# Prefixos gerados por werkzeug.security; qualquer outro valor é senha legada em texto puro.
+HASH_PREFIXES = ("scrypt:", "pbkdf2:")
 
 
 def serializar(row: sqlite3.Row) -> dict:
+    """Representação pública: nunca inclui a senha."""
     return {
         "id": row["id"],
         "nome": row["nome"],
@@ -19,22 +22,19 @@ def serializar(row: sqlite3.Row) -> dict:
 
 
 def listar(db: sqlite3.Connection) -> list[dict]:
-    rows = db.execute("SELECT id, nome, email, tipo, criado_em FROM usuarios ORDER BY id").fetchall()
-    return [serializar(row) for row in rows]
+    return [serializar(row) for row in db.execute("SELECT * FROM usuarios")]
 
 
 def buscar_por_id(db: sqlite3.Connection, usuario_id: int) -> dict | None:
-    row = db.execute(
-        "SELECT id, nome, email, tipo, criado_em FROM usuarios WHERE id = ?", (usuario_id,)
-    ).fetchone()
+    row = db.execute("SELECT * FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
     return serializar(row) if row else None
 
 
-def email_cadastrado(db: sqlite3.Connection, email: str) -> bool:
-    return db.execute("SELECT 1 FROM usuarios WHERE email = ?", (email,)).fetchone() is not None
+def email_existe(db: sqlite3.Connection, email: str) -> bool:
+    return db.execute("SELECT 1 FROM usuarios WHERE email = ? LIMIT 1", (email,)).fetchone() is not None
 
 
-def criar(db: sqlite3.Connection, nome: str, email: str, senha: str, tipo: str = TIPO_USUARIO_PADRAO) -> int:
+def criar(db: sqlite3.Connection, nome: str, email: str, senha: str, tipo: str = TipoUsuario.CLIENTE.value) -> int:
     with db:
         cursor = db.execute(
             "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
@@ -43,22 +43,20 @@ def criar(db: sqlite3.Connection, nome: str, email: str, senha: str, tipo: str =
     return cursor.lastrowid
 
 
+def _senha_confere(db: sqlite3.Connection, row: sqlite3.Row, senha: str) -> bool:
+    armazenada = row["senha"] or ""
+    if armazenada.startswith(HASH_PREFIXES):
+        return check_password_hash(armazenada, senha)
+    # Migração: senha legada em texto puro é conferida uma vez e regravada com hash.
+    if hmac.compare_digest(armazenada.encode(), senha.encode()):
+        with db:
+            db.execute("UPDATE usuarios SET senha = ? WHERE id = ?", (generate_password_hash(senha), row["id"]))
+        return True
+    return False
+
+
 def autenticar(db: sqlite3.Connection, email: str, senha: str) -> dict | None:
-    row = db.execute("SELECT id, nome, email, senha, tipo FROM usuarios WHERE email = ?", (email,)).fetchone()
-    if row is None or not check_password_hash(row["senha"], senha):
+    row = db.execute("SELECT * FROM usuarios WHERE email = ?", (email,)).fetchone()
+    if row is None or not _senha_confere(db, row, senha):
         return None
     return {"id": row["id"], "nome": row["nome"], "email": row["email"], "tipo": row["tipo"]}
-
-
-def migrar_senhas_legadas(db: sqlite3.Connection) -> int:
-    """Converte senhas gravadas em texto puro pela versão anterior para hash."""
-    rows = db.execute("SELECT id, senha FROM usuarios").fetchall()
-    legadas = [
-        (generate_password_hash(row["senha"]), row["id"])
-        for row in rows
-        if row["senha"] and not row["senha"].startswith(_PREFIXOS_HASH)
-    ]
-    if legadas:
-        with db:
-            db.executemany("UPDATE usuarios SET senha = ? WHERE id = ?", legadas)
-    return len(legadas)

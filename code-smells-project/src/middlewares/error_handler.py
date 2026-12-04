@@ -1,6 +1,7 @@
+"""Conversão centralizada de exceções em JSON."""
 import logging
 
-from flask import Flask, jsonify
+from flask import jsonify
 from werkzeug.exceptions import HTTPException
 
 from src.utils.errors import AppError
@@ -8,7 +9,7 @@ from src.utils.errors import AppError
 logger = logging.getLogger(__name__)
 
 
-def register_error_handlers(app: Flask) -> None:
+def register_error_handlers(app) -> None:
     @app.errorhandler(AppError)
     def handle_app_error(err: AppError):
         return jsonify(err.to_dict()), err.status_code

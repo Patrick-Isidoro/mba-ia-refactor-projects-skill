@@ -1,4 +1,4 @@
-"""Agregações de vendas e regra de desconto por faixa de faturamento."""
+"""Relatório de vendas: agregação em uma query e regra de desconto."""
 import sqlite3
 
 from src.utils.constants import FAIXAS_DESCONTO, PedidoStatus
@@ -8,24 +8,18 @@ def calcular_desconto(faturamento: float) -> float:
     for limite, taxa in FAIXAS_DESCONTO:
         if faturamento > limite:
             return faturamento * taxa
-    return 0
+    return 0.0
 
 
 def relatorio_vendas(db: sqlite3.Connection) -> dict:
     row = db.execute(
-        """
-        SELECT COUNT(*) AS total_pedidos,
-               COALESCE(SUM(total), 0) AS faturamento,
-               COUNT(CASE WHEN status = :pendente THEN 1 END) AS pendentes,
-               COUNT(CASE WHEN status = :aprovado THEN 1 END) AS aprovados,
-               COUNT(CASE WHEN status = :cancelado THEN 1 END) AS cancelados
-        FROM pedidos
-        """,
-        {
-            "pendente": PedidoStatus.PENDENTE.value,
-            "aprovado": PedidoStatus.APROVADO.value,
-            "cancelado": PedidoStatus.CANCELADO.value,
-        },
+        """SELECT COUNT(*) AS total_pedidos,
+                  COALESCE(SUM(total), 0) AS faturamento,
+                  COALESCE(SUM(status = ?), 0) AS pendentes,
+                  COALESCE(SUM(status = ?), 0) AS aprovados,
+                  COALESCE(SUM(status = ?), 0) AS cancelados
+           FROM pedidos""",
+        (PedidoStatus.PENDENTE.value, PedidoStatus.APROVADO.value, PedidoStatus.CANCELADO.value),
     ).fetchone()
 
     total_pedidos = row["total_pedidos"]
@@ -43,12 +37,10 @@ def relatorio_vendas(db: sqlite3.Connection) -> dict:
     }
 
 
-def contar_registros(db: sqlite3.Connection) -> dict:
+def contagens(db: sqlite3.Connection) -> dict:
     row = db.execute(
-        """
-        SELECT (SELECT COUNT(*) FROM produtos WHERE ativo = 1) AS produtos,
-               (SELECT COUNT(*) FROM usuarios) AS usuarios,
-               (SELECT COUNT(*) FROM pedidos) AS pedidos
-        """
+        """SELECT (SELECT COUNT(*) FROM produtos) AS produtos,
+                  (SELECT COUNT(*) FROM usuarios) AS usuarios,
+                  (SELECT COUNT(*) FROM pedidos) AS pedidos"""
     ).fetchone()
     return {"produtos": row["produtos"], "usuarios": row["usuarios"], "pedidos": row["pedidos"]}

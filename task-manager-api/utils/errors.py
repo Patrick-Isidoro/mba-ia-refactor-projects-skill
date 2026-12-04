@@ -1,12 +1,10 @@
 class AppError(Exception):
-    """Erro de domínio convertido em resposta JSON pelo handler central."""
-
     status_code = 500
 
-    def __init__(self, message, status_code=None):
+    def __init__(self, message: str, status_code: int | None = None):
         super().__init__(message)
         self.message = message
-        if status_code is not None:
+        if status_code:
             self.status_code = status_code
 
 
