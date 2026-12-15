@@ -1,206 +1,160 @@
+"""Validação de formato da entrada HTTP, compartilhada entre criação e atualização."""
+from __future__ import annotations
+
 import re
 from datetime import datetime
 
 from utils.constants import (
-    COLOR_PATTERN, DATE_FORMAT, DEFAULT_PRIORITY, DEFAULT_ROLE, DEFAULT_STATUS, EMAIL_PATTERN,
-    MAX_PRIORITY, MAX_TITLE_LENGTH, MIN_PASSWORD_LENGTH, MIN_PRIORITY, MIN_TITLE_LENGTH, ROLES,
+    COLOR_PATTERN,
+    DATE_FORMAT,
+    DEFAULT_PRIORITY,
+    DEFAULT_TASK_STATUS,
+    EMAIL_PATTERN,
+    MIN_PASSWORD_LENGTH,
+    PRIORITY_MAX,
+    PRIORITY_MIN,
+    ROLES,
+    TAG_SEPARATOR,
     TASK_STATUSES,
+    TITLE_MAX_LENGTH,
+    TITLE_MIN_LENGTH,
 )
 from utils.errors import ValidationError
+
+INVALID_DATA_MESSAGE = 'Dados inválidos'
 
 
 def require_payload(data) -> dict:
     if not data or not isinstance(data, dict):
-        raise ValidationError('Dados inválidos')
+        raise ValidationError(INVALID_DATA_MESSAGE)
     return data
 
 
-def _is_int(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _optional_id(value, message: str):
-    if value in (None, ''):
-        return None
-    if not _is_int(value):
-        raise ValidationError(message)
+def validate_title(value) -> str:
+    if not value:
+        raise ValidationError('Título é obrigatório')
+    if not isinstance(value, str):
+        raise ValidationError('Título inválido')
+    if len(value) < TITLE_MIN_LENGTH:
+        raise ValidationError('Título muito curto')
+    if len(value) > TITLE_MAX_LENGTH:
+        raise ValidationError('Título muito longo')
     return value
 
 
-# ---- tasks -------------------------------------------------------------------
-
-def _title(value) -> str:
-    if not value or not isinstance(value, str) or not value.strip():
-        raise ValidationError('Título é obrigatório')
-    title = value.strip()
-    if len(title) < MIN_TITLE_LENGTH:
-        raise ValidationError('Título muito curto')
-    if len(title) > MAX_TITLE_LENGTH:
-        raise ValidationError('Título muito longo')
-    return title
-
-
-def _status(value) -> str:
+def validate_status(value) -> str:
     if value not in TASK_STATUSES:
         raise ValidationError('Status inválido')
     return value
 
 
-def _priority(value) -> int:
-    if not _is_int(value) or not MIN_PRIORITY <= value <= MAX_PRIORITY:
-        raise ValidationError('Prioridade deve ser entre 1 e 5')
+def validate_priority(value) -> int:
+    is_int = isinstance(value, int) and not isinstance(value, bool)
+    if not is_int or not PRIORITY_MIN <= value <= PRIORITY_MAX:
+        raise ValidationError(f'Prioridade deve ser entre {PRIORITY_MIN} e {PRIORITY_MAX}')
     return value
 
 
-def _due_date(value):
+def parse_due_date(value, error_message: str) -> datetime | None:
     if not value:
         return None
     if not isinstance(value, str):
-        raise ValidationError('Formato de data inválido. Use YYYY-MM-DD')
+        raise ValidationError(error_message)
     try:
         return datetime.strptime(value, DATE_FORMAT)
     except ValueError:
-        raise ValidationError('Formato de data inválido. Use YYYY-MM-DD')
+        raise ValidationError(error_message) from None
 
 
-def _tags(value):
+def normalize_tags(value) -> str | None:
     if value is None or value == '':
         return None
-    if isinstance(value, list):
-        return ','.join(str(tag) for tag in value)
+    if isinstance(value, list) and all(isinstance(tag, str) for tag in value):
+        return TAG_SEPARATOR.join(value)
     if isinstance(value, str):
         return value
     raise ValidationError('Tags inválidas')
 
 
-_TASK_FIELDS = {
-    'title': _title,
-    'description': lambda value: value,
-    'status': _status,
-    'priority': _priority,
-    'user_id': lambda value: _optional_id(value, 'user_id inválido'),
-    'category_id': lambda value: _optional_id(value, 'category_id inválido'),
-    'due_date': _due_date,
-    'tags': _tags,
-}
-
-
-def validate_task_create(data) -> dict:
-    data = require_payload(data)
-    payload = {
-        'title': data.get('title'),
-        'description': data.get('description', ''),
-        'status': data.get('status', DEFAULT_STATUS),
-        'priority': data.get('priority', DEFAULT_PRIORITY),
-        'user_id': data.get('user_id'),
-        'category_id': data.get('category_id'),
-        'due_date': data.get('due_date'),
-        'tags': data.get('tags'),
-    }
-    return {name: _TASK_FIELDS[name](value) for name, value in payload.items()}
-
-
-def validate_task_update(data) -> dict:
-    data = require_payload(data)
-    return {name: check(data[name]) for name, check in _TASK_FIELDS.items() if name in data}
-
-
-def parse_optional_int_arg(value: str, message: str):
-    if not value:
+def validate_optional_id(value, field: str) -> int | None:
+    if value is None or value == '' or value == 0:
         return None
-    try:
-        return int(value)
-    except ValueError:
-        raise ValidationError(message)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValidationError(f'{field} inválido')
+    return value
 
 
-# ---- users -------------------------------------------------------------------
+def validate_task_payload(data, partial: bool) -> dict:
+    """Normaliza o payload de task. Em `partial` (PUT) só valida os campos presentes."""
+    data = require_payload(data)
+    fields: dict = {}
 
-def _email(value) -> str:
+    if not partial or 'title' in data:
+        fields['title'] = validate_title(data.get('title'))
+    if not partial:
+        fields['description'] = data.get('description', '')
+        fields['status'] = validate_status(data.get('status', DEFAULT_TASK_STATUS))
+        fields['priority'] = validate_priority(data.get('priority', DEFAULT_PRIORITY))
+    else:
+        if 'description' in data:
+            fields['description'] = data['description']
+        if 'status' in data:
+            fields['status'] = validate_status(data['status'])
+        if 'priority' in data:
+            fields['priority'] = validate_priority(data['priority'])
+
+    for key in ('user_id', 'category_id'):
+        if not partial or key in data:
+            fields[key] = validate_optional_id(data.get(key), key)
+
+    date_message = 'Formato de data inválido' if partial else 'Formato de data inválido. Use YYYY-MM-DD'
+    if not partial or 'due_date' in data:
+        fields['due_date'] = parse_due_date(data.get('due_date'), date_message)
+    if not partial or 'tags' in data:
+        fields['tags'] = normalize_tags(data.get('tags'))
+    return fields
+
+
+def validate_name(value) -> str:
+    if not value or not isinstance(value, str) or not value.strip():
+        raise ValidationError('Nome é obrigatório')
+    return value
+
+
+def validate_email(value) -> str:
     if not isinstance(value, str) or not re.match(EMAIL_PATTERN, value):
         raise ValidationError('Email inválido')
     return value
 
 
-def _role(value) -> str:
+def validate_password(value, message: str) -> str:
+    if not isinstance(value, str) or len(value) < MIN_PASSWORD_LENGTH:
+        raise ValidationError(message)
+    return value
+
+
+def validate_role(value) -> str:
     if value not in ROLES:
         raise ValidationError('Role inválido')
     return value
 
 
-def validate_user_create(data) -> dict:
-    data = require_payload(data)
-    name, email, password = data.get('name'), data.get('email'), data.get('password')
-    if not name:
-        raise ValidationError('Nome é obrigatório')
-    if not email:
-        raise ValidationError('Email é obrigatório')
-    if not password:
-        raise ValidationError('Senha é obrigatória')
-    _email(email)
-    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
-        raise ValidationError('Senha deve ter no mínimo 4 caracteres')
-    return {'name': name, 'email': email, 'password': password, 'role': _role(data.get('role', DEFAULT_ROLE))}
+def validate_active(value) -> bool:
+    if not isinstance(value, bool):
+        raise ValidationError('Campo active deve ser booleano')
+    return value
 
 
-def validate_user_update(data) -> dict:
-    data = require_payload(data)
-    result = {}
-    if 'name' in data:
-        if not data['name'] or not isinstance(data['name'], str):
-            raise ValidationError('Nome é obrigatório')
-        result['name'] = data['name']
-    if 'email' in data:
-        result['email'] = _email(data['email'])
-    if 'password' in data:
-        if not isinstance(data['password'], str) or len(data['password']) < MIN_PASSWORD_LENGTH:
-            raise ValidationError('Senha muito curta')
-        result['password'] = data['password']
-    if 'role' in data:
-        result['role'] = _role(data['role'])
-    if 'active' in data:
-        if not isinstance(data['active'], bool):
-            raise ValidationError('Active deve ser booleano')
-        result['active'] = data['active']
-    return result
-
-
-def validate_login(data) -> tuple[str, str]:
-    data = require_payload(data)
-    email, password = data.get('email'), data.get('password')
-    if not email or not password or not isinstance(email, str) or not isinstance(password, str):
-        raise ValidationError('Email e senha são obrigatórios')
-    return email, password
-
-
-# ---- categories --------------------------------------------------------------
-
-def _color(value) -> str:
+def validate_color(value) -> str:
     if not isinstance(value, str) or not re.match(COLOR_PATTERN, value):
         raise ValidationError('Cor inválida. Use o formato #RRGGBB')
     return value
 
 
-def validate_category_create(data, default_color: str) -> dict:
-    data = require_payload(data)
-    if not data.get('name'):
-        raise ValidationError('Nome é obrigatório')
-    return {
-        'name': data['name'],
-        'description': data.get('description', ''),
-        'color': _color(data.get('color', default_color)),
-    }
-
-
-def validate_category_update(data) -> dict:
-    data = require_payload(data)
-    result = {}
-    if 'name' in data:
-        if not data['name']:
-            raise ValidationError('Nome é obrigatório')
-        result['name'] = data['name']
-    if 'description' in data:
-        result['description'] = data['description']
-    if 'color' in data:
-        result['color'] = _color(data['color'])
-    return result
+def parse_int_param(value: str, field: str) -> int | None:
+    if not value:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        raise ValidationError(f'Parâmetro {field} inválido') from None

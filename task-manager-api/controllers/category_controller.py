@@ -1,38 +1,60 @@
-from database import db
+from __future__ import annotations
+
+from database import commit, db
 from models.category import Category
-from utils.constants import DEFAULT_COLOR
-from utils.errors import NotFoundError
-from utils.validators import validate_category_create, validate_category_update
+from models.task import Task
+from utils.constants import DEFAULT_CATEGORY_COLOR
+from utils.errors import NotFoundError, ValidationError
+from utils.validators import require_payload, validate_color, validate_name
+
+CATEGORY_NOT_FOUND = 'Categoria não encontrada'
 
 
-def _get_category(category_id: int) -> Category:
-    category = db.session.get(Category, category_id)
-    if category is None:
-        raise NotFoundError('Categoria não encontrada')
-    return category
+class CategoryController:
+    def list_categories(self) -> list[dict]:
+        counts = Task.count_by_category()
+        return [
+            {**category.to_dict(), 'task_count': counts.get(category.id, 0)}
+            for category in Category.list_all()
+        ]
 
+    def create_category(self, data) -> dict:
+        data = require_payload(data)
+        if not data.get('name'):
+            raise ValidationError('Nome é obrigatório')
+        category = Category()
+        category.apply({
+            'name': validate_name(data['name']),
+            'description': data.get('description', ''),
+            'color': validate_color(data.get('color', DEFAULT_CATEGORY_COLOR)),
+        })
+        db.session.add(category)
+        commit()
+        return category.to_dict()
 
-def list_categories() -> list[dict]:
-    return [{**category.to_dict(), 'task_count': count} for category, count in Category.list_with_task_counts()]
+    def update_category(self, category_id: int, data) -> dict:
+        category = self._get_or_404(category_id)
+        data = require_payload(data)
+        fields = {}
+        if 'name' in data:
+            fields['name'] = validate_name(data['name'])
+        if 'description' in data:
+            fields['description'] = data['description']
+        if 'color' in data:
+            fields['color'] = validate_color(data['color'])
+        category.apply(fields)
+        commit()
+        return category.to_dict()
 
+    def delete_category(self, category_id: int) -> dict:
+        category = self._get_or_404(category_id)
+        category.delete()
+        commit()
+        return {'message': 'Categoria deletada'}
 
-def create_category(data) -> dict:
-    category = Category(**validate_category_create(data, DEFAULT_COLOR))
-    db.session.add(category)
-    db.session.commit()
-    return category.to_dict()
-
-
-def update_category(category_id: int, data) -> dict:
-    category = _get_category(category_id)
-    for name, value in validate_category_update(data).items():
-        setattr(category, name, value)
-    db.session.commit()
-    return category.to_dict()
-
-
-def delete_category(category_id: int) -> dict:
-    category = _get_category(category_id)
-    db.session.delete(category)  # tasks ficam com category_id = NULL
-    db.session.commit()
-    return {'message': 'Categoria deletada'}
+    @staticmethod
+    def _get_or_404(category_id: int) -> Category:
+        category = Category.get(category_id)
+        if category is None:
+            raise NotFoundError(CATEGORY_NOT_FOUND)
+        return category

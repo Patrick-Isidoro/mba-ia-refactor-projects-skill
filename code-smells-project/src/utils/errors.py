@@ -1,34 +1,41 @@
-"""Erros de domínio convertidos em JSON pelo handler central."""
+"""Erros de domínio. O handler central (middlewares/error_handler.py) converte em JSON."""
 
 
 class AppError(Exception):
     status_code = 500
+    incluir_sucesso = False  # alguns erros do contrato original traziam "sucesso": false
 
-    def __init__(self, message: str, status_code: int | None = None, com_sucesso: bool = False):
+    def __init__(self, message: str, *, incluir_sucesso: bool | None = None):
         super().__init__(message)
         self.message = message
-        if status_code:
-            self.status_code = status_code
-        # Algumas respostas de erro legadas incluem "sucesso": false; o contrato é preservado por rota.
-        self.com_sucesso = com_sucesso
+        if incluir_sucesso is not None:
+            self.incluir_sucesso = incluir_sucesso
 
     def to_dict(self) -> dict:
-        payload = {"erro": self.message}
-        if self.com_sucesso:
-            payload["sucesso"] = False
-        return payload
+        body = {"erro": self.message}
+        if self.incluir_sucesso:
+            body["sucesso"] = False
+        return body
 
 
 class ValidationError(AppError):
     status_code = 400
 
 
+class BusinessRuleError(AppError):
+    """Regra de domínio violada (ex.: estoque insuficiente)."""
+    status_code = 400
+    incluir_sucesso = True
+
+
 class UnauthorizedError(AppError):
     status_code = 401
+    incluir_sucesso = True
 
 
 class ForbiddenError(AppError):
     status_code = 403
+    incluir_sucesso = True
 
 
 class NotFoundError(AppError):
@@ -37,3 +44,9 @@ class NotFoundError(AppError):
 
 class ConflictError(AppError):
     status_code = 409
+    incluir_sucesso = True
+
+
+class GoneError(AppError):
+    status_code = 410
+    incluir_sucesso = True

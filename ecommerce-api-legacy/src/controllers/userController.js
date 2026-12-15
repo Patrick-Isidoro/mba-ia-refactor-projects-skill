@@ -1,7 +1,21 @@
-function createUserController({ db, userModel }) {
+'use strict';
+
+const { ValidationError } = require('../utils/errors');
+
+function createUserController({ db, userModel, enrollmentModel, paymentModel, auditLogModel }) {
     return {
-        // Exclusão idempotente: id inexistente também conta como sucesso (contrato original).
-        deleteUser: (id) => db.transaction(() => userModel.deleteById(id)),
+        /** Remove o usuário com pagamentos e matrículas na mesma transação (sem órfãos). */
+        async remove(rawId) {
+            const id = /^\d+$/.test(String(rawId)) ? Number(rawId) : null;
+            if (!id) throw new ValidationError();
+
+            await db.transaction(async () => {
+                await paymentModel.deleteByUserId(id);
+                await enrollmentModel.deleteByUserId(id);
+                const removed = await userModel.deleteById(id);
+                if (removed) await auditLogModel.record(`Usuário ${id} removido`);
+            });
+        },
     };
 }
 

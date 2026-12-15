@@ -10,6 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 def register_error_handlers(app) -> None:
+    """Converte qualquer erro em JSON `{"error": ...}` (chave já usada pela API)."""
+
     @app.errorhandler(AppError)
     def handle_app_error(err: AppError):
         db.session.rollback()

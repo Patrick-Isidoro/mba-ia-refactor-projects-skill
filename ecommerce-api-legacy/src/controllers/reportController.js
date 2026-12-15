@@ -1,6 +1,10 @@
+'use strict';
+
 function createReportController({ reportModel }) {
     return {
-        financialReport: () => reportModel.financialReport(),
+        financialReport() {
+            return reportModel.financialReport();
+        },
     };
 }
 

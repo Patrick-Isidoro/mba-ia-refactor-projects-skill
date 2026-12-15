@@ -1,9 +1,11 @@
-const express = require('express');
+'use strict';
+
+const { Router } = require('express');
 const { asyncHandler } = require('../middlewares/errorHandler');
 const { validateCheckout } = require('../validators/checkoutValidator');
 
-function checkoutRoutes({ checkoutController }) {
-    const router = express.Router();
+function createCheckoutRoutes({ checkoutController }) {
+    const router = Router();
 
     router.post('/checkout', asyncHandler(async (req, res) => {
         const { enrollmentId } = await checkoutController.checkout(validateCheckout(req.body));
@@ -13,4 +15,4 @@ function checkoutRoutes({ checkoutController }) {
     return router;
 }
 
-module.exports = { checkoutRoutes };
+module.exports = { createCheckoutRoutes };

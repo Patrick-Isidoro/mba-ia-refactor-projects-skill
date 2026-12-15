@@ -1,25 +1,37 @@
-TASK_STATUSES = ('pending', 'in_progress', 'done', 'cancelled')
-DONE_STATUS = 'done'
-CLOSED_STATUSES = (DONE_STATUS, 'cancelled')
-DEFAULT_STATUS = 'pending'
+"""Constantes de domínio usadas por models, validators e controllers."""
 
-MIN_PRIORITY = 1
-MAX_PRIORITY = 5
+# Tasks
+STATUS_PENDING = 'pending'
+STATUS_IN_PROGRESS = 'in_progress'
+STATUS_DONE = 'done'
+STATUS_CANCELLED = 'cancelled'
+TASK_STATUSES = (STATUS_PENDING, STATUS_IN_PROGRESS, STATUS_DONE, STATUS_CANCELLED)
+CLOSED_TASK_STATUSES = (STATUS_DONE, STATUS_CANCELLED)
+DEFAULT_TASK_STATUS = STATUS_PENDING
+
+PRIORITY_MIN = 1
+PRIORITY_MAX = 5
 DEFAULT_PRIORITY = 3
-HIGH_PRIORITY_THRESHOLD = 2  # prioridades 1 e 2 contam como "alta"
+HIGH_PRIORITY_MAX = 2  # prioridades 1 e 2 contam como "alta" no relatório por usuário
 PRIORITY_LABELS = {1: 'critical', 2: 'high', 3: 'medium', 4: 'low', 5: 'minimal'}
 
-MIN_TITLE_LENGTH = 3
-MAX_TITLE_LENGTH = 200
-
-ROLES = ('user', 'admin', 'manager')
-DEFAULT_ROLE = 'user'
-ADMIN_ROLE = 'admin'
-MIN_PASSWORD_LENGTH = 4
-
-DEFAULT_COLOR = '#000000'
-RECENT_ACTIVITY_DAYS = 7
-
+TITLE_MIN_LENGTH = 3
+TITLE_MAX_LENGTH = 200
+TAG_SEPARATOR = ','
 DATE_FORMAT = '%Y-%m-%d'
+
+# Usuários
+ROLE_USER = 'user'
+ROLE_ADMIN = 'admin'
+ROLE_MANAGER = 'manager'
+ROLES = (ROLE_USER, ROLE_ADMIN, ROLE_MANAGER)
+TASK_ASSIGNER_ROLES = (ROLE_ADMIN, ROLE_MANAGER)  # podem criar/editar tasks de outros usuários
+MIN_PASSWORD_LENGTH = 8
 EMAIL_PATTERN = r'^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$'
+
+# Categorias
+DEFAULT_CATEGORY_COLOR = '#000000'
 COLOR_PATTERN = r'^#[0-9a-fA-F]{6}$'
+
+# Relatórios
+RECENT_ACTIVITY_DAYS = 7

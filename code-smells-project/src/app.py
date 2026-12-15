@@ -1,49 +1,60 @@
-"""Composition root: cria a app, carrega config, injeta dependências e registra rotas."""
+"""Composition root: cria a app, carrega config, instancia e injeta dependências."""
 import logging
 
 from flask import Flask
 from flask_cors import CORS
 
 from src import database
-from src.config.settings import Settings
+from src.config import Settings
 from src.controllers.admin_controller import AdminController
 from src.controllers.pedido_controller import PedidoController
 from src.controllers.produto_controller import ProdutoController
 from src.controllers.relatorio_controller import RelatorioController
+from src.controllers.sistema_controller import SistemaController
 from src.controllers.usuario_controller import UsuarioController
 from src.middlewares.error_handler import register_error_handlers
 from src.services.notification_service import NotificationService
 from src.services.token_service import TokenService
-from src.views.admin_routes import admin_bp
-from src.views.pedido_routes import pedido_bp
-from src.views.produto_routes import produto_bp
-from src.views.relatorio_routes import relatorio_bp
-from src.views.usuario_routes import usuario_bp
+from src.views import admin_routes, pedido_routes, produto_routes, relatorio_routes, sistema_routes, usuario_routes
+
+logger = logging.getLogger(__name__)
+
+BLUEPRINTS = (sistema_routes, produto_routes, usuario_routes, pedido_routes, relatorio_routes, admin_routes)
 
 
 def create_app(settings: Settings | None = None) -> Flask:
-    settings = settings or Settings()
+    settings = settings or Settings.from_env()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if settings.secret_key_gerada:
+        logger.warning("SECRET_KEY não definida: usando chave aleatória (tokens expiram a cada reinício)")
 
     app = Flask(__name__)
-    app.config.update(SECRET_KEY=settings.secret_key, DEBUG=settings.debug, DATABASE_PATH=settings.database_path)
-    CORS(app, origins=settings.cors_origins)
+    app.config.update(
+        SECRET_KEY=settings.secret_key,
+        DEBUG=settings.debug,
+        DATABASE_PATH=settings.database_path,
+        SETTINGS=settings,
+    )
 
-    database.init_app(app)
+    if settings.cors_origins:
+        CORS(app, origins=list(settings.cors_origins))
 
-    token_service = TokenService(settings.secret_key, settings.token_max_age)
+    database.init_app(app, settings)
+
+    token_service = TokenService(settings.secret_key, settings.token_max_age_seconds)
+    notifier = NotificationService()
+    get_db = database.get_db
     app.extensions["token_service"] = token_service
     app.extensions["controllers"] = {
-        "produto": ProdutoController(database.get_db),
-        "usuario": UsuarioController(database.get_db, token_service),
-        "pedido": PedidoController(database.get_db, NotificationService()),
-        "relatorio": RelatorioController(database.get_db, settings.app_env),
-        "admin": AdminController(
-            database.get_db, lambda: database.connect(settings.database_path, read_only=True)
-        ),
+        "sistema": SistemaController(get_db, settings.ambiente),
+        "produto": ProdutoController(get_db),
+        "usuario": UsuarioController(get_db, token_service),
+        "pedido": PedidoController(get_db, notifier),
+        "relatorio": RelatorioController(get_db),
+        "admin": AdminController(get_db),
     }
 
+    for module in BLUEPRINTS:
+        app.register_blueprint(module.bp)
     register_error_handlers(app)
-    for blueprint in (relatorio_bp, produto_bp, usuario_bp, pedido_bp, admin_bp):
-        app.register_blueprint(blueprint)
     return app

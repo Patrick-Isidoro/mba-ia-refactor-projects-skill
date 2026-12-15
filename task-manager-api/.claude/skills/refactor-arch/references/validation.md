@@ -70,12 +70,17 @@ Rode na verificação, para os findings correspondentes:
 - Respostas não contêm `senha`/`password`/`secret_key`.
 - Endpoints críticos sem credencial: `401`/`403`; troca de `role` por usuário não admin: `403`.
 - Nenhum endpoint crítico do inventário ficou sem guard (confira rota a rota no código, não só por amostragem).
+- **Prova de identidade (T-18):** para cada fluxo que age em nome de um usuário, chame com a credencial
+  correta (status do baseline), com a credencial errada e sem credencial (401) e, quando houver token, com o
+  token de **outro** usuário (403). Ex.: checkout com e-mail já cadastrado e senha errada → 401, e nenhuma
+  matrícula/pagamento gravado.
 
 ## 5. Re-auditoria
 
 Repita a busca dos sinais do catálogo nos arquivos novos (concatenação em query, segredos literais,
 `print(`/`console.log(`, `except:` nu, APIs deprecated). Cada finding original deve estar **resolvido**
-ou explicitamente listado como remanescente com motivo (ex.: fora de escopo, recomendação).
+ou, **só se for MEDIUM ou LOW**, explicitamente listado como remanescente com motivo (ex.: fora de escopo).
+CRITICAL e HIGH remanescentes reprovam a validação: volte e corrija.
 
 ## 6. Encerrar
 
@@ -90,7 +95,7 @@ de execução (`*.db`, `node_modules/`, `__pycache__/`) ficou para commit.
 - ✓ Boot sem erro com o comando original.
 - ✓ 100% dos endpoints do inventário respondem com o status do baseline (ou mudança intencional documentada).
 - ✓ Testes de regressão de segurança passam.
-- ✓ Re-auditoria sem nenhum finding CRITICAL remanescente — CRITICAL nunca vira recomendação — e sem HIGH
-  remanescente, exceto recomendações fora de escopo listadas com motivo.
+- ✓ Re-auditoria sem nenhum finding CRITICAL ou HIGH remanescente, nem parcialmente. Só MEDIUM/LOW podem
+  ficar abertos, cada um com motivo.
 
 Se qualquer item falhar: corrija, rode de novo e só então imprima o resumo da Fase 3.

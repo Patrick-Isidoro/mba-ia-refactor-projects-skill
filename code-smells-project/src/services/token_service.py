@@ -1,4 +1,4 @@
-"""Token de autenticação assinado com a SECRET_KEY, emitido no login."""
+"""Token assinado (HMAC via itsdangerous, dependência do Flask) emitido no login."""
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 
@@ -7,11 +7,12 @@ class TokenService:
         self._serializer = URLSafeTimedSerializer(secret_key, salt="auth-token")
         self._max_age = max_age_seconds
 
-    def emitir(self, usuario_id: int) -> str:
+    def issue(self, usuario_id: int) -> str:
         return self._serializer.dumps({"uid": usuario_id})
 
-    def verificar(self, token: str) -> int | None:
+    def verify(self, token: str) -> int | None:
         try:
-            return self._serializer.loads(token, max_age=self._max_age)["uid"]
+            usuario_id = self._serializer.loads(token, max_age=self._max_age)["uid"]
         except (BadSignature, SignatureExpired, KeyError, TypeError):
             return None
+        return usuario_id if isinstance(usuario_id, int) else None

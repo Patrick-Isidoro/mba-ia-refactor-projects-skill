@@ -126,18 +126,26 @@ O objetivo é mudar a arquitetura, não a API. Mantenha:
 Mudanças intencionais permitidas, que devem ser listadas no resumo da Fase 3:
 
 - Remover campos sensíveis da resposta (senha, hash, `secret_key`).
-- **Proteger todos os endpoints críticos** (T-04): rotas admin, todo `DELETE` e toda troca de privilégio
-  (`role`, `tipo`, `active`). Se a API tem login, com o token assinado emitido pelo login
+- **Proteger todos os endpoints críticos** (T-04): rotas admin, todo `DELETE`, toda troca de privilégio
+  (`role`, `tipo`, `active`) e toda escrita em recurso compartilhado (catálogo, preço, estoque,
+  categorias). Em API com login, nenhuma escrita fica anônima, exceto cadastro de conta e login. Se a API tem login, com o token assinado emitido pelo login
   (`Authorization: Bearer`); se não tem, com `ADMIN_TOKEN` do ambiente. Isso é **obrigatório**, não
   opcional: deixar um endpoint crítico aberto reprova a refatoração.
 - Acrescentar `token` à resposta do login quando o login não devolvia credencial (mudança aditiva).
+- **Provar a identidade em fluxos que agem em nome de um usuário** (T-18): conferir a senha que o fluxo já
+  recebe (ex.: checkout com e-mail existente) ou exigir o token do próprio usuário/admin (pedido com
+  `usuario_id`, leitura e alteração da conta de um usuário). Também obrigatório: corrige finding HIGH.
+- Qualquer outra mudança de contrato **necessária para corrigir por completo um finding CRITICAL ou HIGH**,
+  desde que documentada com status antigo → novo e o motivo.
 - Remover execução de SQL/código arbitrário, ou restringi-la de forma que não seja mais arbitrária.
 - Trocar `500` por `400` quando a causa era entrada inválida que antes estourava exceção.
 - Mensagens de texto que admitiam bug (ex.: "dados ficaram sujos") passam a descrever o comportamento correto.
 
-Fora do escopo (registrar como recomendação, não aplicar): exigir autenticação em leituras e escritas
-**comuns** (listar, criar, editar campos não privilegiados), trocar banco de dados, adicionar paginação que
-muda o formato da resposta, mudar o framework. Nenhum finding CRITICAL pode ir para esta lista.
+Fora do escopo (registrar como recomendação MEDIUM/LOW, não aplicar): exigir login para **ler** recursos
+públicos (catálogo de produtos/cursos, categorias, health) — escrever neles exige papel administrativo
+(T-04) —, trocar banco de dados, adicionar
+paginação que muda o formato da resposta, mudar o framework. **Nenhum finding CRITICAL ou HIGH pode ir para
+esta lista**, nem em parte: se a correção completa exige mudar o contrato, a mudança é feita e documentada.
 
 ## Projeto parcialmente organizado: checklist de evolução
 
@@ -147,6 +155,8 @@ muda o formato da resposta, mudar o framework. Nenhum finding CRITICAL pode ir p
 - [ ] `utils` com funções/constantes não usadas → usar ou remover.
 - [ ] Service com credencial no construtor → receber config por injeção.
 - [ ] Token emitido no login mas não exigido em lugar nenhum → guard nos endpoints críticos (T-04).
+- [ ] Rotas de conta de usuário (`/users/<id>`, `/users/<id>/tasks`, relatório por usuário) abertas a
+      qualquer um → próprio usuário ou admin (T-18).
 - [ ] Rotas de um domínio em Blueprint de outro (ex.: categorias em `report_routes`) → Blueprint próprio,
       mesmo path.
 - [ ] `create_all()`/seed executados em import de módulo → mover para a factory.

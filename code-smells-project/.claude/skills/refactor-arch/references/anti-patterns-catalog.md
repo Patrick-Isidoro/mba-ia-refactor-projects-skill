@@ -17,6 +17,10 @@ Ajuste de severidade: suba um nível quando o problema está num fluxo de dinhei
 pessoais; desça um nível quando o código afetado é inalcançável ou só roda em script de desenvolvimento.
 Explique o ajuste na descrição do finding.
 
+Consequência da severidade na Fase 3: **CRITICAL e HIGH são sempre corrigidos por completo**. Nunca
+rebaixe a severidade de um finding só para poder deixá-lo aberto. Apenas MEDIUM e LOW podem ficar como
+recomendação, com motivo.
+
 ## Resumo
 
 | ID | Anti-pattern | Severidade | Playbook |
@@ -32,7 +36,7 @@ Explique o ajuste na descrição do finding.
 | AP-09 | Acoplamento forte sem injeção de dependência | HIGH | T-08 |
 | AP-10 | Escrita multi-etapa sem transação / integridade referencial | HIGH | T-09 |
 | AP-11 | Configuração insegura de execução (debug, bind, CORS aberto) | HIGH | T-01 |
-| AP-12 | Autenticação falsa ou ausente em fluxo sensível | HIGH | T-06 + T-04 |
+| AP-12 | Autenticação falsa ou ausente em fluxo sensível (inclui agir em nome de outro usuário) | HIGH | T-06 + T-04 + T-18 |
 | AP-13 | Callback hell / fluxo assíncrono aninhado | MEDIUM | T-10 |
 | AP-14 | Queries N+1 e agregações repetidas | MEDIUM | T-11 |
 | AP-15 | Validação de entrada ausente ou inconsistente | MEDIUM | T-12 |
@@ -92,6 +96,9 @@ Informe o intervalo de linhas (`arquivo:1-350`).
 - Troca de privilégio sem autorização: `PUT/PATCH` que grava `role`, `tipo`, `is_admin`, `active` vindo do
   payload (`user.role = data['role']`), ou criação de usuário que aceita `role` do payload.
 - API que tem papéis (`role`, `tipo`, `admin`) mas nenhuma rota consulta o papel.
+- Escrita anônima em API que tem login: `POST/PUT/PATCH` de catálogo, preço, estoque, categorias ou
+  recursos do domínio sem nenhum guard (qualquer pessoa altera o preço de um produto). Exceções legítimas:
+  cadastro de conta e login.
 **Correção obrigatória (T-04):** este finding nunca vira recomendação. Liste no finding cada endpoint
 crítico encontrado (método + rota + arquivo:linha), porque a Fase 3 protege e valida um a um.
 
@@ -160,13 +167,27 @@ estoque baixado sem pedido).
 origens, porta e URIs fixas no código, `NODE_ENV` ignorado.
 
 ### AP-12 — Autenticação falsa ou ausente em fluxo sensível
-**Por que importa:** o cliente acredita estar protegido.
-**Sinais:** token previsível (`'fake-jwt-token-' + id`), login que devolve o usuário sem emitir credencial,
-rotas de escrita sem nenhum middleware de auth em API que tem login.
-**Correção:** emitir token assinado no login (T-06) **e exigi-lo nos endpoints críticos** — exclusões,
-troca de privilégio e rotas admin (T-04). Token emitido e não exigido em nenhuma rota mantém o finding
-aberto. Exigir autenticação também nas leituras e escritas comuns (listar, criar, editar campos não
-privilegiados) muda o contrato de todos os clientes: isso sim fica como recomendação.
+**Por que importa:** o cliente acredita estar protegido, e qualquer pessoa age em nome de outra
+(OWASP API1 — Broken Object Level Authorization; API2 — Broken Authentication).
+**Sinais:**
+- Token previsível (`'fake-jwt-token-' + id`) ou login que devolve o usuário sem emitir credencial.
+- **Credencial recebida e ignorada:** o fluxo recebe senha (`pwd`, `senha`, `password`) mas, quando o
+  usuário identificado pelo e-mail/id já existe, segue sem conferi-la (`if (user) { processar(user.id) }`
+  sem `verifyPassword`). Sinal forte: existe função de verificação no projeto (`verifyPassword`,
+  `check_password`) e o fluxo não a chama.
+- **Ação em nome de um usuário identificado só pelo payload:** compra, pedido, matrícula, pagamento ou
+  cobrança criados para `usuario_id`/`user_id`/`email` vindo do corpo, sem prova de que quem chama é
+  esse usuário.
+- **Conta de um usuário acessível por qualquer um:** `PUT/PATCH /users/<id>` (nome, e-mail, senha),
+  `GET /users/<id>`, `GET /usuarios`, `GET /pedidos/usuario/<id>`, `GET /users/<id>/tasks` e relatórios
+  por usuário sem checar se quem chama é o dono ou admin (trocar o e-mail de outra conta = tomada de conta).
+**Correção (obrigatória — HIGH nunca vira recomendação):** emitir token assinado no login (T-06), exigi-lo
+nos endpoints críticos (T-04) e provar a identidade em todo fluxo que age em nome de um usuário (T-18):
+conferir a credencial que o fluxo já recebe; se ele não recebe credencial e a API tem login, exigir o token
+e aceitar só o próprio usuário ou admin. Token emitido e não exigido mantém o finding aberto.
+**O que não é este finding:** **leituras** de recursos públicos que não pertencem a um usuário (catálogo
+de produtos e cursos, categorias, health). Escritas nesses recursos não são públicas: são AP-04 (papel
+administrativo, T-04).
 
 ---
 

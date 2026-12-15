@@ -1,11 +1,11 @@
-"""Casos de uso de usuários e autenticação."""
 import logging
-from collections.abc import Callable
+from typing import Callable
 
 from src.models import usuario_model
 from src.services.token_service import TokenService
 from src.utils.errors import ConflictError, NotFoundError, UnauthorizedError
-from src.utils.validators import validar_login, validar_usuario
+from src.utils.permissions import garantir_dono_ou_admin
+from src.utils.validators import validar_login, validar_novo_usuario
 
 logger = logging.getLogger(__name__)
 
@@ -18,26 +18,27 @@ class UsuarioController:
     def listar(self) -> list[dict]:
         return usuario_model.listar(self._get_db())
 
-    def obter(self, usuario_id: int) -> dict:
+    def obter(self, usuario_id: int, ator: dict) -> dict:
+        garantir_dono_ou_admin(ator, usuario_id, "Só o próprio usuário ou admin pode ver esta conta")
         usuario = usuario_model.buscar_por_id(self._get_db(), usuario_id)
         if usuario is None:
             raise NotFoundError("Usuário não encontrado")
         return usuario
 
     def criar(self, dados) -> int:
-        usuario = validar_usuario(dados)
+        novo = validar_novo_usuario(dados)  # "tipo" do payload é ignorado: conta nova é sempre cliente
         db = self._get_db()
-        if usuario_model.email_existe(db, usuario["email"]):
+        if usuario_model.email_em_uso(db, novo["email"]):
             raise ConflictError("Email já cadastrado")
-        usuario_id = usuario_model.criar(db, **usuario)
-        logger.info("Usuário %s criado", usuario_id)
+        usuario_id = usuario_model.criar(db, novo["nome"], novo["email"], novo["senha"])
+        logger.info("Usuário criado: id=%s", usuario_id)
         return usuario_id
 
     def login(self, dados) -> dict:
         credenciais = validar_login(dados)
         usuario = usuario_model.autenticar(self._get_db(), credenciais["email"], credenciais["senha"])
         if usuario is None:
-            logger.info("Tentativa de login falhou")
-            raise UnauthorizedError("Email ou senha inválidos", com_sucesso=True)
-        logger.info("Login bem-sucedido do usuário %s", usuario["id"])
-        return {**usuario, "token": self._tokens.emitir(usuario["id"])}
+            logger.info("Falha de login")
+            raise UnauthorizedError("Email ou senha inválidos")
+        logger.info("Login bem-sucedido: id=%s", usuario["id"])
+        return {**usuario, "token": self._tokens.issue(usuario["id"])}

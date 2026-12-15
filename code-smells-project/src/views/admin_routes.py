@@ -1,24 +1,20 @@
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify
 
-from src.middlewares.auth import require_auth
-from src.utils.constants import TipoUsuario
+from src.middlewares.auth import require_admin, usuario_atual
+from src.views import controller
 
-admin_bp = Blueprint("admin", __name__)
-
-
-def _controller():
-    return current_app.extensions["controllers"]["admin"]
+bp = Blueprint("admin", __name__)
 
 
-@admin_bp.post("/admin/reset-db")
-@require_auth(role=TipoUsuario.ADMIN.value)
+@bp.post("/admin/reset-db")
+@require_admin
 def reset_database():
-    _controller().resetar_banco()
+    controller("admin").resetar_banco(usuario_atual())
     return jsonify({"mensagem": "Banco de dados resetado", "sucesso": True}), 200
 
 
-@admin_bp.post("/admin/query")
-@require_auth(role=TipoUsuario.ADMIN.value)
+@bp.post("/admin/query")
+@require_admin
 def executar_query():
-    dados = _controller().consultar(request.get_json(silent=True))
-    return jsonify({"dados": dados, "sucesso": True}), 200
+    # Rota mantida para não virar 404 silencioso; responde 410 (execução de SQL removida).
+    controller("admin").executar_query()

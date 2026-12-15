@@ -23,6 +23,7 @@ execução está no fim do arquivo.
 | T-15 | Substituir APIs deprecated | AP-18 |
 | T-16 | `print`/`console.log` → logger | AP-19 |
 | T-17 | Limpeza: nomes, imports mortos, condicionais | AP-21, AP-22, AP-23 |
+| T-18 | Provar a identidade em fluxo que age em nome de um usuário (conferir a credencial que o fluxo já recebe) | AP-12 |
 
 ---
 
@@ -158,6 +159,12 @@ os críticos a partir do inventário de endpoints da Fase 1:
 | Administrativo | `/admin/*`, reset, seed, relatórios financeiros/admin | Papel admin |
 | Exclusão | **todo** `DELETE` (e rotas `POST .../delete`) de qualquer recurso | Usuário autenticado; excluir **outro usuário** exige papel admin |
 | Troca de privilégio | `PUT/PATCH` que altera `role`, `tipo`, `is_admin`, `active`/`ativo`; `POST` de criação que aceita `role` vindo do payload | Papel admin para definir valor diferente do default/atual |
+| Escrita em recurso compartilhado | `POST/PUT/PATCH` de catálogo (produtos, cursos), preço, estoque, categorias e outras tabelas de referência globais | Papel administrativo do domínio (admin; `manager` também, se o domínio tiver esse papel e o fizer sentido) |
+| Qualquer outra escrita, em API com login | `POST/PUT/PATCH` de recursos do domínio (tasks, pedidos, comentários) | Usuário autenticado; se o recurso tem dono, o dono ou admin (T-18) |
+
+**Regra geral para API com login: nenhuma escrita anônima.** As únicas escritas públicas são as que
+existem justamente para quem ainda não tem token: cadastro de conta (`POST /users`, `POST /usuarios`) e
+`POST /login`. Leituras de catálogo público (produtos, cursos, categorias, health) continuam abertas.
 
 **De onde vem a credencial (escolha nesta ordem):**
 
@@ -169,8 +176,8 @@ os críticos a partir do inventário de endpoints da Fase 1:
 
 Respostas padronizadas: sem token ou token inválido/expirado → **401**; token válido sem o papel exigido
 → **403**. O guard é um middleware/decorator único, aplicado na camada View (rota); o controller recebe o
-usuário autenticado quando a regra depende dele (ex.: "só admin altera `role`"). Rotas de leitura e escritas
-comuns continuam públicas para não quebrar o contrato além do necessário.
+usuário autenticado quando a regra depende dele (ex.: "só admin altera `role`"). Leituras de recursos
+públicos continuam abertas para não quebrar o contrato além do necessário; escritas seguem a tabela acima.
 
 **Antes (troca de papel e exclusão abertas, token falso no login)**
 ```python
@@ -723,13 +730,110 @@ def is_admin(self) -> bool:
 ```
 Remova imports não usados (verifique com busca textual antes) e funções sem chamador.
 
+## T-18 — Provar a identidade em fluxo que age em nome de um usuário
+
+Todo fluxo que cria algo **em nome de** um usuário (compra, pedido, matrícula, pagamento) ou que lê/altera
+**a conta** de um usuário precisa provar que quem chama é esse usuário. Escolha a prova nesta ordem:
+
+| O fluxo... | Prova de identidade | Falha |
+|---|---|---|
+| já recebe a credencial (`pwd`, `senha`, `password`) | **conferir a credencial recebida** contra o hash guardado, com a mesma função do login | 401 |
+| não recebe credencial, e a API tem login | exigir o token do login (`Authorization: Bearer`); o usuário do token precisa ser o dono do recurso ou admin | 401 sem token, 403 se for outro usuário |
+| não recebe credencial, e a API não tem login | aceitar só criação de conta nova; nunca reaproveitar conta existente sem prova | 401 |
+
+Regras:
+- A mensagem de falha é a mesma para "usuário não existe" e "senha errada" quando o fluxo permite
+  descobrir e-mails cadastrados (evita enumeração de contas).
+- Usuário existente **sem** senha cadastrada (conta legada ou criada sem credencial) não pode ser
+  reaproveitado sem credencial: responda 401.
+- O ID do usuário que age vem da credencial verificada (token ou login), **nunca** do payload. Se o
+  contrato tem `usuario_id` no corpo, ele precisa coincidir com o do token (admin pode qualquer um).
+- A verificação acontece **antes** de qualquer escrita e de qualquer cobrança.
+
+**Antes (credencial recebida e ignorada para usuário existente)**
+```js
+let user = await userModel.findByEmail(email);
+const userId = user
+  ? user.id                                   // qualquer um matricula/cobra em nome de quem tem esse e-mail
+  : await userModel.create({ name, email, passwordHash: hashPassword(password) });
+await paymentGateway.charge({ cardNumber, amount: course.price });
+```
+**Depois**
+```js
+// controllers/checkoutController.js
+async function resolveBuyer({ name, email, password }) {
+  const existing = await userModel.findByEmail(email);
+  if (!existing) {
+    return { userId: null, create: { name, email, passwordHash: password ? hashPassword(password) : null } };
+  }
+  // conta existente: conferir a credencial que o próprio checkout já recebe (pwd)
+  if (!password || !existing.passwordHash || !verifyPassword(password, existing.passwordHash)) {
+    throw new UnauthorizedError('Credenciais inválidas');
+  }
+  return { userId: existing.id, create: null };
+}
+
+async checkout(input) {
+  const buyer = await resolveBuyer(input);             // 1. identidade
+  const course = await courseModel.findActiveById(input.courseId);
+  if (!course) throw new NotFoundError('Curso não encontrado');
+  const status = await paymentGateway.charge({ cardNumber: input.cardNumber, amount: course.price }); // 2. cobrança
+  ...
+}
+```
+
+**Antes (pedido em nome de qualquer `usuario_id` do corpo)**
+```python
+@bp.post("/pedidos")
+def criar_pedido():
+    dados = request.get_json()
+    return jsonify(controller.criar(dados["usuario_id"], dados["itens"])), 201
+```
+**Depois**
+```python
+@bp.post("/pedidos")
+@require_auth()                                       # token do login (T-04)
+def criar_pedido():
+    resultado = controller.criar(g.current_user, request.get_json(silent=True))
+    return jsonify({"dados": resultado, "sucesso": True, "mensagem": "Pedido criado com sucesso"}), 201
+
+# controller
+def criar(self, ator, dados):
+    usuario_id, itens = validar_pedido(dados)
+    if usuario_id != ator["id"] and ator["tipo"] != "admin":
+        raise ForbiddenError("Pedido só pode ser feito pelo próprio usuário")
+    ...
+```
+
+**Antes (conta de outro usuário alterável por qualquer um)**
+```python
+@user_bp.put("/users/<int:user_id>")
+def update_user(user_id):
+    user.email = data["email"]                        # tomada de conta: trocar o e-mail de login de outro
+```
+**Depois**
+```python
+@user_bp.put("/users/<int:user_id>")
+@require_auth()
+def update_user(user_id):
+    if g.current_user.id != user_id and not g.current_user.is_admin():
+        raise ForbiddenError("Só o próprio usuário ou admin altera a conta")
+    return jsonify(user_controller.update(user_id, request.get_json(silent=True), g.current_user)), 200
+```
+O mesmo vale para `GET /users/<id>`, `GET /users/<id>/tasks`, `GET /pedidos/usuario/<id>` e relatórios por
+usuário (próprio usuário ou admin) e para listagens de todos os usuários (admin).
+
+Toda prova de identidade nova entra em "Intentional Contract Changes" (ex.: `POST /api/checkout` com e-mail
+existente e senha errada: 200 → 401). A validação chama cada fluxo com a credencial correta (status do
+baseline), com a errada ou ausente (401) e, quando houver token, com o token de outro usuário (403).
+
 ---
 
 ## Ordem recomendada de execução
 
 1. **Estrutura e config (T-01, T-03, T-08):** cria pastas, config, composition root e conexão injetada.
-2. **Segurança (T-02, T-04, T-05, T-06):** queries, endpoints críticos (admin, exclusões, troca de papel),
-   senhas, token, serialização.
+2. **Segurança (T-02, T-04, T-05, T-06, T-18):** queries, endpoints críticos (admin, exclusões, troca de
+   papel), senhas, token, prova de identidade nos fluxos em nome de um usuário, serialização.
 3. **Camadas (T-07, T-12, T-13):** controllers finos, validators, erro central.
 4. **Dados (T-09, T-10, T-11):** transações, async, N+1.
 5. **Acabamento (T-14, T-15, T-16, T-17).**

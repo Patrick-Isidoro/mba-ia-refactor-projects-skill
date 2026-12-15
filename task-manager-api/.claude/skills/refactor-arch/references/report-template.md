@@ -14,6 +14,8 @@ ordem das seções**.
    catálogo usa `AP-NEW` e explica o sinal detectado.
 5. **Evidência:** inclua o trecho de código culpado (1 a 3 linhas) em `Evidence:`.
 6. **Contagem:** o `Summary` e o `Total` batem com o número de findings listados.
+6b. **Recomendação de CRITICAL/HIGH é um plano de correção completo**, nunca "parte fica como
+   recomendação" — a Fase 3 corrige tudo o que estiver em findings CRITICAL e HIGH.
 7. **Idioma:** títulos de seção em inglês (como abaixo); descrição, impacto e recomendação em português.
 8. **Deprecated:** a seção `Deprecated APIs` é obrigatória, mesmo que seja para dizer "Nenhuma encontrada".
 9. **Cabeçalho da Fase 1:** o arquivo salvo e a mensagem final da Fase 2 começam pelo bloco

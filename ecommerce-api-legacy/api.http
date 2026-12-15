@@ -1,7 +1,7 @@
 @baseUrl = http://localhost:3000
-@adminToken = dev-token
+@adminToken = troque-pelo-ADMIN_TOKEN
 
-### Checkout - sucesso
+### Checkout - sucesso (conta nova)
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
@@ -9,6 +9,18 @@ Content-Type: application/json
   "usr": "Guilherme",
   "eml": "gui@fullcycle.com.br",
   "pwd": "senhaforte",
+  "c_id": 2,
+  "card": "4111222233334444"
+}
+
+### Checkout - conta existente (exige a senha da conta)
+POST {{baseUrl}}/api/checkout
+Content-Type: application/json
+
+{
+  "usr": "Leonan",
+  "eml": "leonan@fullcycle.com.br",
+  "pwd": "123",
   "c_id": 2,
   "card": "4111222233334444"
 }
@@ -27,8 +39,8 @@ Content-Type: application/json
 
 ### Relatório financeiro administrativo
 GET {{baseUrl}}/api/admin/financial-report
-x-admin-token: {{adminToken}}
+Authorization: Bearer {{adminToken}}
 
 ### Deletar usuário
 DELETE {{baseUrl}}/api/users/1
-x-admin-token: {{adminToken}}
+Authorization: Bearer {{adminToken}}

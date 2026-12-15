@@ -1,21 +1,22 @@
-const { PAYMENT_STATUS } = require('../models/paymentModel');
+'use strict';
 
-// Gateway simulado: cartões que começam com este prefixo são aprovados.
-const APPROVED_CARD_PREFIX = '4';
+const { PAYMENT_STATUS, APPROVED_CARD_PREFIX } = require('../utils/constants');
 
-function maskCard(cardNumber) {
-    return `****${cardNumber.slice(-4)}`;
-}
+const maskCard = (cardNumber) => `****${cardNumber.slice(-4)}`;
 
+/**
+ * Gateway de pagamento simulado. A chave é injetada pela configuração e nunca é logada;
+ * do cartão só os 4 últimos dígitos aparecem no log.
+ */
 function createPaymentGateway({ apiKey, logger }) {
-    if (!apiKey) logger.warn('PAYMENT_GATEWAY_KEY não configurada; usando gateway simulado');
-
     return {
         async charge({ cardNumber, amount }) {
-            logger.info('Processando pagamento', { card: maskCard(cardNumber), amount });
+            logger.info(`Processando pagamento de ${amount} no cartão ${maskCard(cardNumber)}`, {
+                gatewayConfigured: Boolean(apiKey),
+            });
             return cardNumber.startsWith(APPROVED_CARD_PREFIX) ? PAYMENT_STATUS.PAID : PAYMENT_STATUS.DENIED;
         },
     };
 }
 
-module.exports = { createPaymentGateway, APPROVED_CARD_PREFIX };
+module.exports = { createPaymentGateway };

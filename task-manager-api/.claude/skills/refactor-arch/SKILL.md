@@ -115,9 +115,18 @@ Só execute após confirmação explícita.
 2. Escreva um plano curto (arquivos a criar, mover, remover) e execute-o.
 3. Para cada finding do relatório, aplique a transformação correspondente de
    `references/refactoring-playbook.md`. Um finding só sai da lista quando o código que o causava deixou de
-   existir. **Findings CRITICAL são sempre corrigidos**, nunca rebaixados a recomendação. Em especial,
-   todo endpoint crítico (rotas admin, exclusões, troca de `role`/`active`) termina protegido pelo guard
-   do T-04. Se a API tem login, o guard usa o token emitido pelo próprio login.
+   existir. **Todo finding CRITICAL e todo finding HIGH é corrigido por completo** — nenhum dos dois pode
+   virar recomendação, nem parcialmente (uma "Recommendation" de finding CRITICAL/HIGH não pode conter
+   "fica como recomendação" para parte do problema). Só findings MEDIUM e LOW podem ficar abertos, cada
+   um com o motivo. Em especial:
+   - todo endpoint crítico (rotas admin, exclusões, troca de `role`/`active`, escrita em catálogo/preço/
+     estoque/categorias) termina protegido pelo guard do T-04; se a API tem login, o guard usa o token
+     emitido pelo próprio login, e nenhuma escrita fica anônima (exceto cadastro de conta e login);
+   - todo fluxo que age em nome de um usuário (compra, pedido, matrícula, pagamento, alteração ou leitura
+     dos dados de uma conta) prova a identidade desse usuário (T-18): confere a credencial que o fluxo já
+     recebe ou exige o token do próprio usuário (ou de admin).
+   Se a correção completa de um HIGH exigir mudar o contrato, a mudança é feita e documentada em
+   "Intentional Contract Changes", como nas correções de segurança CRITICAL.
 4. Mantenha o comando de execução original funcionando (`python app.py`, `npm start`, etc.). Se o entry
    point mudar de lugar, deixe o antigo como ponte fina para o novo.
 5. Crie `.env.example` com todas as variáveis de configuração e defaults seguros para desenvolvimento.
@@ -148,7 +157,8 @@ PHASE 3: REFACTORING COMPLETE
   ✓ Application boots without errors (<comando>)
   ✓ All endpoints respond correctly (<N>/<N> match baseline)
   ✓ Critical endpoints protected (<N>/<N>: METHOD /rota → 401 sem token, <status> com admin)
-  ✓ Re-audit: <N> remaining findings (<lista ou "none">; nenhum CRITICAL)
+  ✓ Identity checks (<N>/<N>: METHOD /rota → 401 com credencial errada/ausente, <status> com a correta)
+  ✓ Re-audit: <N> remaining findings (<lista ou "none">; só MEDIUM/LOW — nenhum CRITICAL ou HIGH)
 ================================
 ```
 

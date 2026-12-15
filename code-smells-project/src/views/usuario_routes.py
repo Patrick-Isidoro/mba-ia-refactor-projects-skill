@@ -1,29 +1,31 @@
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
 
-usuario_bp = Blueprint("usuarios", __name__)
+from src.middlewares.auth import require_admin, require_auth, usuario_atual
+from src.views import controller
+
+bp = Blueprint("usuarios", __name__)
 
 
-def _controller():
-    return current_app.extensions["controllers"]["usuario"]
-
-
-@usuario_bp.get("/usuarios")
+@bp.get("/usuarios")
+@require_admin
 def listar_usuarios():
-    return jsonify({"dados": _controller().listar(), "sucesso": True}), 200
+    return jsonify({"dados": controller("usuario").listar(), "sucesso": True}), 200
 
 
-@usuario_bp.get("/usuarios/<int:usuario_id>")
+@bp.get("/usuarios/<int:usuario_id>")
+@require_auth()
 def buscar_usuario(usuario_id):
-    return jsonify({"dados": _controller().obter(usuario_id), "sucesso": True}), 200
+    usuario = controller("usuario").obter(usuario_id, usuario_atual())
+    return jsonify({"dados": usuario, "sucesso": True}), 200
 
 
-@usuario_bp.post("/usuarios")
+@bp.post("/usuarios")
 def criar_usuario():
-    usuario_id = _controller().criar(request.get_json(silent=True))
+    usuario_id = controller("usuario").criar(request.get_json(silent=True))
     return jsonify({"dados": {"id": usuario_id}, "sucesso": True}), 201
 
 
-@usuario_bp.post("/login")
+@bp.post("/login")
 def login():
-    usuario = _controller().login(request.get_json(silent=True))
+    usuario = controller("usuario").login(request.get_json(silent=True))
     return jsonify({"dados": usuario, "sucesso": True, "mensagem": "Login OK"}), 200

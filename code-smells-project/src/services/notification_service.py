@@ -1,15 +1,20 @@
-"""Notificações de pedido. Hoje só registra em log; trocar por SMTP/SMS reais sem tocar nos controllers."""
+"""Notificações de pedido. Hoje é uma integração simulada que só registra em log;
+um provedor real (SMTP, SMS, push) entra aqui sem tocar nos controllers."""
 import logging
 
-logger = logging.getLogger(__name__)
+from src.utils.constants import PedidoStatus
 
 
 class NotificationService:
+    def __init__(self, logger: logging.Logger | None = None):
+        self._logger = logger or logging.getLogger(__name__)
+
     def pedido_criado(self, pedido_id: int, usuario_id: int) -> None:
-        logger.info("Notificação (email/sms/push): pedido %s criado para usuário %s", pedido_id, usuario_id)
+        for canal in ("email", "sms", "push"):
+            self._logger.info("Notificação simulada (%s): pedido %s criado para usuário %s", canal, pedido_id, usuario_id)
 
-    def pedido_aprovado(self, pedido_id: int) -> None:
-        logger.info("Notificação: pedido %s aprovado, preparar envio", pedido_id)
-
-    def pedido_cancelado(self, pedido_id: int) -> None:
-        logger.info("Notificação: pedido %s cancelado, estoque devolvido", pedido_id)
+    def status_alterado(self, pedido_id: int, novo_status: str) -> None:
+        if novo_status == PedidoStatus.APROVADO.value:
+            self._logger.info("Notificação simulada: pedido %s aprovado, preparar envio", pedido_id)
+        elif novo_status == PedidoStatus.CANCELADO.value:
+            self._logger.info("Notificação simulada: pedido %s cancelado, estoque devolvido", pedido_id)

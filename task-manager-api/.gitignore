@@ -3,5 +3,5 @@ __pycache__/
 .env
 instance/
 *.db
-venv/
 .venv/
+venv/

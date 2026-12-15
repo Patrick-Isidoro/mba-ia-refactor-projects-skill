@@ -1,45 +1,43 @@
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
 
-from src.middlewares.auth import require_auth
-from src.utils.constants import TipoUsuario
+from src.middlewares.auth import require_admin
+from src.views import controller
 
-produto_bp = Blueprint("produtos", __name__)
-
-
-def _controller():
-    return current_app.extensions["controllers"]["produto"]
+bp = Blueprint("produtos", __name__)
 
 
-@produto_bp.get("/produtos")
+@bp.get("/produtos")
 def listar_produtos():
-    return jsonify({"dados": _controller().listar(), "sucesso": True}), 200
+    return jsonify({"dados": controller("produto").listar(), "sucesso": True}), 200
 
 
-@produto_bp.get("/produtos/busca")
+@bp.get("/produtos/busca")
 def buscar_produtos():
-    resultados = _controller().buscar(request.args)
+    resultados = controller("produto").buscar(request.args)
     return jsonify({"dados": resultados, "total": len(resultados), "sucesso": True}), 200
 
 
-@produto_bp.get("/produtos/<int:produto_id>")
+@bp.get("/produtos/<int:produto_id>")
 def buscar_produto(produto_id):
-    return jsonify({"dados": _controller().obter(produto_id), "sucesso": True}), 200
+    return jsonify({"dados": controller("produto").obter(produto_id), "sucesso": True}), 200
 
 
-@produto_bp.post("/produtos")
+@bp.post("/produtos")
+@require_admin
 def criar_produto():
-    produto_id = _controller().criar(request.get_json(silent=True))
+    produto_id = controller("produto").criar(request.get_json(silent=True))
     return jsonify({"dados": {"id": produto_id}, "sucesso": True, "mensagem": "Produto criado"}), 201
 
 
-@produto_bp.put("/produtos/<int:produto_id>")
+@bp.put("/produtos/<int:produto_id>")
+@require_admin
 def atualizar_produto(produto_id):
-    _controller().atualizar(produto_id, request.get_json(silent=True))
+    controller("produto").atualizar(produto_id, request.get_json(silent=True))
     return jsonify({"sucesso": True, "mensagem": "Produto atualizado"}), 200
 
 
-@produto_bp.delete("/produtos/<int:produto_id>")
-@require_auth(role=TipoUsuario.ADMIN.value)
+@bp.delete("/produtos/<int:produto_id>")
+@require_admin
 def deletar_produto(produto_id):
-    _controller().deletar(produto_id)
+    controller("produto").deletar(produto_id)
     return jsonify({"sucesso": True, "mensagem": "Produto deletado"}), 200

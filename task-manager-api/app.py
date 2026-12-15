@@ -1,54 +1,57 @@
+"""Composition root: cria a app, carrega a config, instancia e injeta dependências, registra rotas."""
+from __future__ import annotations
+
 import logging
 
 from flask import Flask
 from flask_cors import CORS
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 from config.settings import Settings
-from database import db
+from controllers.auth_controller import AuthController
+from controllers.category_controller import CategoryController
+from controllers.report_controller import ReportController
+from controllers.task_controller import TaskController
+from controllers.user_controller import UserController
+from database import init_db
 from middlewares.error_handler import register_error_handlers
-from routes.category_routes import category_bp
+from routes.auth_routes import create_auth_blueprint
+from routes.category_routes import create_category_blueprint
 from routes.health_routes import health_bp
-from routes.report_routes import report_bp
-from routes.task_routes import task_bp
-from routes.user_routes import user_bp
+from routes.report_routes import create_report_blueprint
+from routes.task_routes import create_task_blueprint
+from routes.user_routes import create_user_blueprint
+from services.notification_service import NotificationService
 from services.token_service import TokenService
 
 
-@event.listens_for(Engine, 'connect')
-def _enable_sqlite_foreign_keys(dbapi_connection, _record):
-    if dbapi_connection.__class__.__module__.startswith('sqlite3'):
-        cursor = dbapi_connection.cursor()
-        cursor.execute('PRAGMA foreign_keys=ON')
-        cursor.close()
-
-
 def create_app(settings: Settings | None = None) -> Flask:
-    settings = settings or Settings()
+    settings = settings or Settings.from_env()
     logging.basicConfig(level=settings.log_level, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=settings.secret_key,
         SQLALCHEMY_DATABASE_URI=settings.database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        SECRET_KEY=settings.secret_key,
     )
-    app.extensions['settings'] = settings
-    app.extensions['token_service'] = TokenService(settings.secret_key, settings.token_max_age)
+    if settings.cors_origins:
+        CORS(app, origins=list(settings.cors_origins))
+    init_db(app)
 
-    CORS(app, origins=settings.cors_origins)
-    db.init_app(app)
+    token_service = TokenService(settings.secret_key, settings.token_max_age_seconds)
+    notifier = NotificationService(settings.smtp)
+    app.extensions['token_service'] = token_service
 
-    for blueprint in (health_bp, task_bp, user_bp, category_bp, report_bp):
-        app.register_blueprint(blueprint)
+    app.register_blueprint(health_bp)
+    app.register_blueprint(create_auth_blueprint(AuthController(token_service)))
+    app.register_blueprint(create_task_blueprint(TaskController(notifier)))
+    app.register_blueprint(create_user_blueprint(UserController()))
+    app.register_blueprint(create_report_blueprint(ReportController()))
+    app.register_blueprint(create_category_blueprint(CategoryController()))
     register_error_handlers(app)
-
-    with app.app_context():
-        db.create_all()
     return app
 
 
 if __name__ == '__main__':
-    app_settings = Settings()
+    app_settings = Settings.from_env()
     create_app(app_settings).run(host=app_settings.host, port=app_settings.port, debug=app_settings.debug)

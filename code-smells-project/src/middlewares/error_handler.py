@@ -1,4 +1,4 @@
-"""Conversão centralizada de exceções em JSON."""
+"""Tratamento de erro centralizado (T-13): nada de str(e) para o cliente."""
 import logging
 
 from flask import jsonify
@@ -19,6 +19,6 @@ def register_error_handlers(app) -> None:
         return jsonify({"erro": err.description}), err.code
 
     @app.errorhandler(Exception)
-    def handle_unexpected(err: Exception):
+    def handle_unexpected(_err: Exception):
         logger.exception("Erro não tratado")
         return jsonify({"erro": "Erro interno do servidor"}), 500
